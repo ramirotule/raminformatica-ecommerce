@@ -23,6 +23,7 @@ export default function HomePage() {
   }, [products]);
   const showcaseSignature = showcaseBase.map((product) => product.id).join(",");
   const { items: showcase } = useClientShuffle(showcaseBase, showcaseSignature);
+  const { enabled: holiday } = useHolidayTheme();
   const heroSlides = config.heroSlides ?? [];
 
   return (
@@ -62,7 +63,11 @@ export default function HomePage() {
             Ver todo →
           </Link>
         </div>
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          className={`grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 ${
+            holiday ? "pt-3" : ""
+          }`}
+        >
           {showcase.map((p) => (
             <ProductCard key={p.id} product={p} />
           ))}

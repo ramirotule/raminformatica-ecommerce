@@ -26,12 +26,18 @@ export function ProductCard({ product, variant = "default" }: Props) {
   return (
     <Link
       href={productHref(product)}
-      className="relative flex flex-col overflow-hidden rounded-xl border border-border bg-surface no-underline transition-shadow hover:shadow-sm hover:no-underline!"
+      className={`relative flex h-full flex-col rounded-xl border border-border bg-surface no-underline transition-shadow hover:shadow-sm hover:no-underline! ${
+        holiday ? "overflow-visible" : "overflow-hidden"
+      }`}
     >
-      {holiday ? <ChristmasCardGarland compact={isCompact} /> : null}
+      {holiday ? <ChristmasCardGarland size={isCompact ? "compact" : "card"} /> : null}
       <ProductImage
         product={product}
-        className={isCompact ? "h-[130px] text-[10.5px]" : "h-[190px]"}
+        className={
+          isCompact
+            ? "h-[130px] rounded-t-xl text-[10.5px]"
+            : "h-[190px] rounded-t-xl"
+        }
         sizes={
           isCompact
             ? "(max-width: 640px) 50vw, 25vw"

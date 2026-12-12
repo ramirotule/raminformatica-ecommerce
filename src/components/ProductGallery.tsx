@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useEffect, useId, useState } from "react";
 import { CategoryPlaceholder } from "@/components/CategoryIcon";
+import { ChristmasCardGarland } from "@/components/holiday/ChristmasCardGarland";
+import { useHolidayTheme } from "@/components/holiday/HolidayProvider";
 import type { Product } from "@/lib/products";
 import { productImages } from "@/lib/products";
 import { productMeta } from "@/lib/format";
@@ -49,6 +51,7 @@ function FitImage({
 }
 
 export function ProductGallery({ product, className = "" }: Props) {
+  const { enabled: holiday } = useHolidayTheme();
   const images = productImages(product);
   const meta = productMeta(product);
   const [active, setActive] = useState(0);
@@ -86,7 +89,9 @@ export function ProductGallery({ product, className = "" }: Props) {
 
   return (
     <div className={className}>
-      <button
+      <div className="relative overflow-visible">
+        {holiday ? <ChristmasCardGarland size="gallery" /> : null}
+        <button
         type="button"
         onClick={() => current && setOpen(true)}
         disabled={!current}
@@ -123,7 +128,8 @@ export function ProductGallery({ product, className = "" }: Props) {
               : "Ampliar"}
           </span>
         )}
-      </button>
+        </button>
+      </div>
 
       {hasMany && (
         <div className="mt-3 grid grid-cols-4 gap-2.5 sm:grid-cols-5">

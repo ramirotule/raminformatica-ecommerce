@@ -9,62 +9,68 @@ type Leaf = {
   scale?: number;
 };
 
+/**
+ * Rama abierta. El borde de la tarjeta cae cerca de y=22 y x=132
+ * cuando el SVG se desplaza -top-3 -right-3: las hojas de arriba y
+ * de la derecha quedan afuera, la estrella cuelga hacia adentro.
+ */
 const LEAVES: Leaf[] = [
-  { x: 10, y: 20, rotate: -48, fill: "#166534" },
-  { x: 26, y: 12, rotate: -18, fill: "#15803d", scale: 0.92 },
-  { x: 44, y: 9, rotate: 8, fill: "#166534" },
-  { x: 62, y: 12, rotate: 36, fill: "#15803d", scale: 0.9 },
-  { x: 76, y: 26, rotate: 78, fill: "#166534" },
-  { x: 78, y: 46, rotate: 108, fill: "#15803d", scale: 0.88 },
-  { x: 72, y: 66, rotate: 142, fill: "#166534", scale: 0.82 },
+  { x: 8, y: 4, rotate: -36, fill: "#166534" },
+  { x: 34, y: 1, rotate: -14, fill: "#15803d", scale: 0.92 },
+  { x: 62, y: 0, rotate: 6, fill: "#166534" },
+  { x: 90, y: 3, rotate: 24, fill: "#15803d", scale: 0.9 },
+  { x: 118, y: 10, rotate: 52, fill: "#166534", scale: 0.88 },
+  { x: 132, y: 36, rotate: 84, fill: "#15803d" },
+  { x: 128, y: 62, rotate: 112, fill: "#166534", scale: 0.86 },
 ];
 
 const BERRIES: [number, number][][] = [
   [
-    [36, 20],
-    [41.2, 17.2],
-    [39.4, 23.2],
+    [28, 14],
+    [33.4, 11.2],
+    [31.2, 17.6],
   ],
   [
-    [70, 34],
-    [75.2, 36.6],
+    [78, 12],
+    [83.2, 15.4],
   ],
   [
-    [74.5, 56],
-    [79.2, 59.4],
-    [72.6, 61.2],
+    [136, 30],
+    [141.2, 34.2],
+    [134.4, 35.6],
   ],
 ];
 
 const STAR =
-  "M46 44.8L47.8 49.6L52.8 49.8L48.9 52.9L50.2 57.8L46 55L41.8 57.8L43.1 52.9L39.2 49.8L44.2 49.6Z";
+  "M112 58.2L114.2 64.2L120.4 64.4L115.6 68.2L117.2 74.2L112 70.6L106.8 74.2L108.4 68.2L103.6 64.4L109.8 64.2Z";
 
-/** Guirnalda de acebo en la esquina superior derecha de la tarjeta. */
-export function ChristmasCardGarland({ compact = false }: { compact?: boolean }) {
+const FRAME = {
+  compact:
+    "pointer-events-none absolute -top-2.5 -right-2.5 z-20 block h-[70px] w-[98px]",
+  card: "pointer-events-none absolute -top-3 -right-3 z-20 block h-[90px] w-[124px]",
+  gallery:
+    "pointer-events-none absolute -top-3.5 -right-3.5 z-20 block h-[108px] w-[148px]",
+} as const;
+
+/** Guirnalda abierta que se apoya sobre la esquina, no dentro de la tarjeta. */
+export function ChristmasCardGarland({
+  size = "card",
+}: {
+  size?: keyof typeof FRAME;
+}) {
   return (
-    <span
-      aria-hidden
-      className={`pointer-events-none absolute top-0 right-0 z-10 block ${
-        compact ? "size-14" : "size-[68px] sm:size-[84px]"
-      }`}
-    >
-      <svg viewBox="0 0 100 100" className="h-full w-full" fill="none">
+    <span aria-hidden className={FRAME[size]}>
+      <svg viewBox="0 0 156 112" className="h-full w-full overflow-visible" fill="none">
         <path
-          d="M6 28C20 16 38 9 56 11C70 12.5 80 18 85 30C89 42 87 58 81 72C77 82 70 92 60 97"
+          d="M2 20C28 12 62 8 96 11C118 13 134 18 142 30C148 42 147 62 144 82"
           stroke="#1e293b"
           strokeWidth="1.7"
           strokeLinecap="round"
         />
         <path
-          d="M8 26.5C22 15.5 40 10 56 12.2"
+          d="M4 18.2C30 11 64 8.5 96 12"
           stroke="#1f3a2e"
-          strokeWidth="0.85"
-          strokeLinecap="round"
-        />
-        <path
-          d="M52 13C56 22 62 27 56 36"
-          stroke="#1e293b"
-          strokeWidth="1.15"
+          strokeWidth="0.8"
           strokeLinecap="round"
         />
         {LEAVES.map((leaf) => (
@@ -76,51 +82,25 @@ export function ChristmasCardGarland({ compact = false }: { compact?: boolean })
               d={HOLLY}
               fill={leaf.fill}
               stroke="#1e293b"
-              strokeWidth="1.15"
+              strokeWidth="1.1"
               strokeLinejoin="round"
               strokeLinecap="round"
-              paintOrder="stroke fill"
             />
-            <path
-              d="M1.4 7.2H9.6"
-              stroke="#14532d"
-              strokeWidth="0.7"
-              strokeLinecap="round"
-            />
+            <path d="M1.4 7.2H9.4" stroke="#14532d" strokeWidth="0.65" strokeLinecap="round" />
           </g>
         ))}
         {BERRIES.flat().map(([x, y]) => (
           <g key={`${x}-${y}`}>
-            <circle
-              cx={x}
-              cy={y}
-              r="2.65"
-              fill="#dc2626"
-              stroke="#1e293b"
-              strokeWidth="0.9"
-              paintOrder="stroke fill"
-            />
-            <circle cx={x - 0.75} cy={y - 0.85} r="0.7" fill="#fecaca" />
+            <circle cx={x} cy={y} r="2.55" fill="#dc2626" stroke="#1e293b" strokeWidth="0.85" />
+            <circle cx={x - 0.7} cy={y - 0.8} r="0.65" fill="#fecaca" />
           </g>
         ))}
-        <path
-          d="M58 20V38"
-          stroke="#1e293b"
-          strokeWidth="0.75"
-          strokeLinecap="round"
-        />
-        <circle cx="58" cy="19.2" r="1.15" fill="#eab308" stroke="#1e293b" strokeWidth="0.6" />
-        <path
-          d={STAR}
-          fill="#facc15"
-          stroke="#1e293b"
-          strokeWidth="0.95"
-          strokeLinejoin="round"
-          paintOrder="stroke fill"
-        />
-        <circle cx="44.6" cy="48.2" r="0.7" fill="#fff7c2" />
-        <circle cx="55.5" cy="41.5" r="0.55" fill="#fef9c3" />
-        <circle cx="37.5" cy="46" r="0.45" fill="#fde68a" />
+        <path d="M136 24V46" stroke="#1e293b" strokeWidth="0.7" strokeLinecap="round" />
+        <circle cx="136" cy="23.2" r="1.15" fill="#eab308" stroke="#1e293b" strokeWidth="0.55" />
+        <path d={STAR} fill="#facc15" stroke="#1e293b" strokeWidth="0.9" strokeLinejoin="round" />
+        <circle cx="110.2" cy="62.2" r="0.7" fill="#fff7c2" />
+        <circle cx="121" cy="54" r="0.5" fill="#fef9c3" />
+        <circle cx="104" cy="68" r="0.45" fill="#fde68a" />
       </svg>
     </span>
   );
