@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { AdminFormModal } from "@/components/admin/AdminFormModal";
+import { AdminSelect } from "@/components/admin/AdminSelect";
 import { formatAmount } from "@/lib/format";
 import { categoryRank } from "@/lib/supplier-prices/canonicalize";
 import {
@@ -611,34 +612,24 @@ export function SupplierPriceBoard() {
           className={inputClass}
         />
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1 block text-[12px] font-semibold text-muted">Estado</span>
-            <select
-              value={conditionFilter}
-              onChange={(e) => setConditionFilter(e.target.value as ConditionFilter)}
-              className={inputClass}
-            >
-              {CONDITION_FILTERS.map((filter) => (
-                <option key={filter.id} value={filter.id}>
-                  {filter.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-[12px] font-semibold text-muted">Ordenar por</span>
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as SortKey)}
-              className={inputClass}
-            >
-              {SORTS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <AdminSelect
+            label="Estado"
+            value={conditionFilter}
+            options={CONDITION_FILTERS.map((filter) => ({
+              value: filter.id,
+              label: filter.label,
+            }))}
+            onChange={setConditionFilter}
+          />
+          <AdminSelect
+            label="Ordenar por"
+            value={sort}
+            options={SORTS.map((option) => ({
+              value: option.id,
+              label: option.label,
+            }))}
+            onChange={setSort}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
