@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAdminStore } from "@/store/admin-store";
@@ -52,6 +52,16 @@ const nav: {
         <rect x="14" y="3" width="7" height="7" rx="1.5" />
         <rect x="3" y="14" width="7" height="7" rx="1.5" />
         <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    ),
+  },
+  {
+    href: "/admin/precios-proveedores",
+    label: "Precios Proveedores",
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M12 3v18" />
+        <path d="M16.5 7.5c0-1.6-1.9-2.8-4.5-2.8S7.5 5.9 7.5 7.5 9.4 10 12 10s4.5 1.1 4.5 2.7-1.9 2.8-4.5 2.8-4.5-1.2-4.5-2.8" />
       </svg>
     ),
   },
@@ -185,8 +195,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const logout = useAdminStore((s) => s.logout);
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  useEffect(() => setMobileOpen(false), [pathname]);
+  const [mobilePath, setMobilePath] = useState(pathname);
+  if (pathname !== mobilePath) {
+    setMobilePath(pathname);
+    setMobileOpen(false);
+  }
 
   const currentLabel =
     nav.find((item) => isActive(pathname, item.href, item.exact))?.label ??
