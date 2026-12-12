@@ -1,10 +1,13 @@
+import { groupSupplierOffers } from "./compare";
 import { parseWhatsAppPriceList } from "./parse-whatsapp";
+import { ramSalePriceUsd } from "./pricing";
 import { foldKey } from "./text";
 import type {
   CatalogSyncPlan,
   CatalogSyncSkip,
   ItemCondition,
   ParsedSupplierItem,
+  SupplierOffer,
 } from "./types";
 
 export type CatalogProductRef = {
@@ -146,4 +149,107 @@ export function planCatalogSync(
     updates: updates.sort((a, b) => a.name.localeCompare(b.name, "es")),
     skipped,
   };
+}
+
+export type CatalogMatch = {
+  inCatalog: boolean;
+  matchedCatalogProductId: number | null;
+  matchedCatalogProductName: string | null;
+};
+
+export type CatalogKeyRef = {
+  id: number;
+  name: string;
+  normalizedKey: string;
+};
+
+/** Cruza la clave canónica con el catálogo. Un match ambiguo sigue contando como “en catálogo”. */
+export function catalogHitForKey(
+  normalizedKey: string,
+  catalog: CatalogKeyRef[],
+): CatalogMatch {
+  const matches = catalog.filter((row) => compatible(normalizedKey, row.normalizedKey));
+  if (matches.length === 1) {
+    return {
+      inCatalog: true,
+      matchedCatalogProductId: matches[0]!.id,
+      matchedCatalogProductName: matches[0]!.name,
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      inCatalog: true,
+      matchedCatalogProductId: null,
+      matchedCatalogProductName: null,
+    };
+  }
+  return {
+    inCatalog: false,
+    matchedCatalogProductId: null,
+    matchedCatalogProductName: null,
+  };
+}
+
+export type CatalogPricePreview = {
+  product_id: number;
+  catalog_name: string;
+  canonical_product: string;
+  supplier_name: string;
+  list_date: string;
+  previous_cost_usd: number | null;
+  next_cost_usd: number;
+  previous_price_usd: number;
+  next_price_usd: number;
+  price_delta_usd: number;
+  previous_stock: number;
+  next_stock: number;
+  changed: boolean;
+};
+
+function moneyChanged(previous: number | null, next: number): boolean {
+  if (previous == null) return true;
+  return Math.abs(previous - next) > 0.001;
+}
+
+/**
+ * #1 sellado más barato de cada producto canónico, cruzado con el catálogo.
+ * No propone altas ni bajas.
+ */
+export function planBestSealedCatalogSync(
+  products: CatalogProductRef[],
+  offers: SupplierOffer[],
+): { preview: CatalogPricePreview[]; skipped: CatalogSyncSkip[] } {
+  const sealed = offers.filter((offer) => offer.condition === "sellado");
+  const winners = groupSupplierOffers(sealed, 1)
+    .map((group) => group.offers[0])
+    .filter((offer): offer is NonNullable<typeof offer> => offer != null);
+  const plan = planCatalogSync(products, winners);
+  const winnerByKey = new Map(winners.map((offer) => [offer.normalizedKey, offer]));
+
+  const preview = plan.updates.map((row) => {
+    const winner = winnerByKey.get(row.normalizedKey);
+    const nextPrice = ramSalePriceUsd(row.costUsd);
+    const nextCost = row.costUsd;
+    const changed =
+      moneyChanged(row.previousCost, nextCost) ||
+      row.previousPrice !== nextPrice ||
+      row.previousStock !== row.nextStock;
+    return {
+      product_id: row.productId,
+      catalog_name: row.name,
+      canonical_product: winner?.model ?? row.name,
+      supplier_name: winner?.supplierName ?? "",
+      list_date: winner?.listDate ?? "",
+      previous_cost_usd: row.previousCost,
+      next_cost_usd: nextCost,
+      previous_price_usd: row.previousPrice,
+      next_price_usd: nextPrice,
+      price_delta_usd: nextPrice - row.previousPrice,
+      previous_stock: row.previousStock,
+      next_stock: row.nextStock,
+      changed,
+    };
+  });
+
+  return { preview, skipped: plan.skipped };
 }

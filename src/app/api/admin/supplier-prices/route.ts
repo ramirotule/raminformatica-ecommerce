@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { authorizeSupplierRequest } from "@/lib/supplier-prices/authorize";
+import { catalogKeyRefs, loadCatalogProducts } from "@/lib/supplier-prices/catalog-db";
+import { catalogHitForKey, type CatalogMatch } from "@/lib/supplier-prices/catalog-sync";
 import { MIGRATION_HINT, schemaMissing, supplierDb } from "@/lib/supplier-prices/db";
 
 export const dynamic = "force-dynamic";
@@ -52,10 +54,26 @@ export async function GET(request: Request) {
     );
   }
 
+  const items = itemsResult.data ?? [];
+  const catalog = await loadCatalogProducts(db);
+  const catalogMatches: Record<string, CatalogMatch> = {};
+  const catalogReady = !catalog.error;
+  if (catalogReady) {
+    const refs = catalogKeyRefs(catalog.products);
+    const keys = new Set<string>();
+    for (const item of items) {
+      const key = typeof item.normalized_key === "string" ? item.normalized_key : "";
+      if (key) keys.add(key);
+    }
+    for (const key of keys) catalogMatches[key] = catalogHitForKey(key, refs);
+  }
+
   return NextResponse.json({
     lists: listsResult.data ?? [],
-    items: itemsResult.data ?? [],
-    truncated: (itemsResult.data?.length ?? 0) >= ITEM_LIMIT,
+    items,
+    truncated: items.length >= ITEM_LIMIT,
+    catalog_ready: catalogReady,
+    catalog_matches: catalogMatches,
   });
 }
 

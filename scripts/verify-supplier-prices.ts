@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { planCatalogSync } from "../src/lib/supplier-prices/catalog-sync";
+import { planBestSealedCatalogSync, planCatalogSync } from "../src/lib/supplier-prices/catalog-sync";
 import { groupSupplierOffers, runnerUpSavings } from "../src/lib/supplier-prices/compare";
+import { buildDraftProduct } from "../src/lib/supplier-prices/draft-product";
 import { parseWhatsAppPriceList } from "../src/lib/supplier-prices/parse-whatsapp";
 import { ramSalePriceUsd } from "../src/lib/supplier-prices/pricing";
-import type { ParsedSupplierItem } from "../src/lib/supplier-prices/types";
+import type { ParsedSupplierItem, SupplierOffer } from "../src/lib/supplier-prices/types";
 
 let failed = 0;
 
@@ -507,6 +508,180 @@ check("iPhone Duo conserva SIM física y descarta el ruido eSIM", () => {
   assert.equal(esimOnly?.model, "iPhone Duo 256GB");
   assert.equal(esimOnly?.normalizedKey, "iphone-duo-256gb");
   assert.equal(esimOnly?.color, "Black");
+});
+
+check("formatea 24ram como 24GB RAM en MacBook", () => {
+  const items = parseWhatsAppPriceList(`
+MACBOOK PRO 14” M5 24ram 1TB $2200
+MacBook Air 13 16ram 256GB $900
+Notebook 8ram 256 $400
+Notebook 32ram 1TB $1100
+Samsung A56 8/256 $300
+MacBook Pro 14 M4 24/1TB $2100
+`);
+  const pro = items.find((item) => /m5/i.test(item.model));
+  assert.ok(pro);
+  assert.equal(pro.model, 'MacBook Pro 14" M5 24GB RAM 1TB');
+  assert.equal(pro.ram, "24GB");
+  assert.equal(pro.storage, "1TB");
+  assert.equal(/24ram|24\/1TB/i.test(pro.model), false);
+
+  const air = items.find((item) => /16GB RAM/.test(item.model) && /air/i.test(item.model));
+  assert.ok(air);
+  assert.equal(air.ram, "16GB");
+
+  const eight = items.find((item) => /8GB RAM/.test(item.model));
+  const thirtyTwo = items.find((item) => /32GB RAM/.test(item.model));
+  assert.ok(eight);
+  assert.ok(thirtyTwo);
+  assert.equal(eight.ram, "8GB");
+  assert.equal(thirtyTwo.ram, "32GB");
+
+  const phone = items.find((item) => /a56/i.test(item.model));
+  assert.ok(phone);
+  assert.equal(phone.ram, "8GB");
+  assert.equal(phone.storage, "256GB");
+  assert.equal(/8GB RAM/.test(phone.model), false);
+
+  const slash = items.find((item) => /m4/i.test(item.model));
+  assert.ok(slash);
+  assert.match(slash.model, /24GB RAM/);
+  assert.match(slash.model, /1TB/);
+});
+
+check("no mezcla generaciones ni armazones de Ray-Ban Meta", () => {
+  const items = parseWhatsAppPriceList(`
+RAYBAN META GEN 2 WAYFARER SHINY BLACK GREEN us390
+Rayban Meta Wayfarer 3Gen $590
+Rayban Meta Skyler Gen 1 $320
+Ray-Ban Meta Headliner 2da gen Transitions Polarizado Large 53mm $640
+`);
+  const gen2 = items.find((item) => item.costUsd === 390);
+  const gen3 = items.find((item) => item.costUsd === 590);
+  assert.ok(gen2);
+  assert.ok(gen3);
+  assert.equal(gen2.model, "Ray-Ban Meta Wayfarer Gen 2");
+  assert.equal(gen3.model, "Ray-Ban Meta Wayfarer Gen 3");
+  assert.notEqual(gen2.normalizedKey, gen3.normalizedKey);
+  assert.equal(/black|green|shiny/.test(gen2.normalizedKey), false);
+
+  const skyler = items.find((item) => item.costUsd === 320);
+  assert.equal(skyler?.model, "Ray-Ban Meta Skyler Gen 1");
+  assert.notEqual(skyler?.normalizedKey, gen2.normalizedKey);
+
+  const extra = items.find((item) => item.costUsd === 640);
+  assert.equal(
+    extra?.model,
+    "Ray-Ban Meta Headliner Gen 2 Transitions Polarized Large 53mm",
+  );
+  assert.notEqual(extra?.normalizedKey, gen2.normalizedKey);
+});
+
+check("conserva la generación en Pencil, AirPods, Quest y Kindle", () => {
+  const items = parseWhatsAppPriceList(`
+Apple Pencil 2nd gen $129
+Apple Pencil 1ST GEN $99
+Apple Pencil USB-C $79
+APPLE PENCIL GEN 1 $97
+AirPods Pro 2 $210
+AirPods Pro 3 $249
+AirPods 3ra gen $149
+AirPods 2da generación $98
+Meta Quest 2 $200
+Meta Quest 3 $350
+Meta Quest 3S $300
+Kindle Paperwhite 11th gen $120
+Kindle Paperwhite 12th generation $140
+`);
+  const model = (cost: number) => items.find((item) => item.costUsd === cost);
+  assert.equal(model(129)?.model, "Apple Pencil Gen 2");
+  assert.equal(model(99)?.model, "Apple Pencil Gen 1");
+  assert.match(model(79)?.model ?? "", /USB-C/);
+  assert.equal(model(99)?.normalizedKey, model(97)?.normalizedKey);
+  assert.notEqual(model(99)?.normalizedKey, model(129)?.normalizedKey);
+  assert.notEqual(model(79)?.normalizedKey, model(129)?.normalizedKey);
+  assert.match(model(210)?.model ?? "", /Pro 2/);
+  assert.match(model(249)?.model ?? "", /Pro 3/);
+  assert.match(model(149)?.model ?? "", /Gen 3/);
+  assert.match(model(98)?.model ?? "", /Gen 2/);
+  assert.notEqual(model(210)?.normalizedKey, model(249)?.normalizedKey);
+  assert.notEqual(model(98)?.normalizedKey, model(149)?.normalizedKey);
+  assert.match(model(200)?.model ?? "", /Quest 2/);
+  assert.match(model(350)?.model ?? "", /Quest 3/);
+  assert.match(model(300)?.model ?? "", /Quest 3S/);
+  assert.notEqual(model(200)?.normalizedKey, model(350)?.normalizedKey);
+  assert.notEqual(model(350)?.normalizedKey, model(300)?.normalizedKey);
+  assert.match(model(120)?.model ?? "", /Gen 11/);
+  assert.match(model(140)?.model ?? "", /Gen 12/);
+  assert.notEqual(model(120)?.normalizedKey, model(140)?.normalizedKey);
+});
+
+check("el sync usa el sellado más barato y el borrador queda inactivo", () => {
+  const parsed = parseWhatsAppPriceList(`
+iPhone 16 Pro Max 256GB $1450
+iPhone 16 Pro Max 256GB $1500
+iPhone 16 Pro Max 256GB CPO $900
+Gadget Inventado 128GB $99
+`);
+  const named: SupplierOffer[] = parsed.map((item) => ({
+    ...item,
+    supplierName:
+      item.costUsd === 1450 ? "Gm imports" : item.costUsd === 1500 ? "Zentek BA" : "Di electronics",
+    supplierKey:
+      item.costUsd === 1450 ? "gmimports" : item.costUsd === 1500 ? "zentekba" : "dielectronics",
+    listDate: "2026-12-12",
+  }));
+  const plan = planBestSealedCatalogSync(
+    [
+      {
+        id: 7,
+        name: "iPhone 16 Pro Max 256GB",
+        costPrice: 1000,
+        price: 2000,
+        stock: 0,
+        storage: "256GB",
+        ram: "",
+      },
+      {
+        id: 8,
+        name: "AirPods Pro",
+        costPrice: 180,
+        price: 250,
+        stock: 2,
+        storage: "",
+        ram: "",
+      },
+    ],
+    named,
+  );
+  assert.equal(plan.preview.length, 1);
+  const row = plan.preview[0];
+  assert.ok(row);
+  assert.equal(row.product_id, 7);
+  assert.equal(row.supplier_name, "Gm imports");
+  assert.equal(row.next_cost_usd, 1450);
+  assert.equal(row.next_price_usd, Math.round((1450 / 0.87 + 30) / 5) * 5);
+  assert.equal(row.previous_stock, 0);
+  assert.equal(row.next_stock, 1);
+  assert.equal(row.changed, true);
+
+  const draft = buildDraftProduct({
+    model: 'MacBook Pro 14" M5 24GB RAM 1TB',
+    category: "MacBook",
+    supplierName: "Gm imports",
+    costUsd: 2200,
+    storage: "1TB",
+    ram: "24GB",
+    color: null,
+    catalogCategories: [{ id: "macbooks", name: "MacBooks" }],
+  });
+  assert.equal(draft.active, false);
+  assert.equal(draft.stock, 0);
+  assert.equal(draft.image_url, null);
+  assert.equal(draft.description, "");
+  assert.equal(draft.category, "macbooks");
+  assert.equal(draft.brand, "Apple");
+  assert.equal(draft.price, ramSalePriceUsd(2200));
 });
 
 if (failed > 0) {

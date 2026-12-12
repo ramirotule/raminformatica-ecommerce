@@ -13,6 +13,7 @@ type MemoryHit = {
   storage: string | null;
   ram: string | null;
   text: string;
+  explicitRam?: boolean;
 };
 
 type Flags = {
@@ -156,7 +157,38 @@ function formatCapacity(amount: string, unit: string): string {
 export function extractMemory(text: string): MemoryHit {
   let storage: string | null = null;
   let ram: string | null = null;
+  let explicitRam = false;
   let next = text;
+
+  const ramWord = /\b(\d{1,3})\s*ram\b/i.exec(next);
+  if (ramWord) {
+    const amount = Number(ramWord[1]);
+    if (amount >= 2 && amount <= 128) {
+      ram = `${amount}GB`;
+      explicitRam = true;
+      next = next.replace(/\b\d{1,3}\s*ram\b/gi, " ");
+    }
+  }
+
+  const gbRam = /\b(\d{1,3})\s*gb\s*ram\b/i.exec(next);
+  if (gbRam) {
+    const amount = Number(gbRam[1]);
+    if (amount >= 2 && amount <= 128) {
+      if (!ram) ram = `${amount}GB`;
+      explicitRam = true;
+      next = next.replace(/\b\d{1,3}\s*gb\s*ram\b/gi, " ");
+    }
+  }
+
+  const comboTb = /\b(\d{1,3})\s*(?:gb)?\s*\/\s*(\d{1,2}(?:[.,]\d)?)\s*tb\b/i.exec(next);
+  if (comboTb) {
+    const left = Number(comboTb[1]);
+    if (left >= 2 && left <= 128) {
+      if (!ram) ram = `${left}GB`;
+      storage = formatCapacity(comboTb[2] ?? "1", "tb");
+      next = next.replace(comboTb[0], " ");
+    }
+  }
 
   const combo = /\b(\d{1,2})\s*(?:gb|tb)?\s*\/\s*(\d{2,4})\s*(gb|tb)?\b/i.exec(next);
   if (combo) {
@@ -180,8 +212,11 @@ export function extractMemory(text: string): MemoryHit {
         : Number((match[1] ?? "0").replace(",", ".")),
     }));
     if (!storage) {
-      const storages = parsed.filter((item) => item.gb >= 32);
-      const rams = parsed.filter((item) => item.gb > 0 && item.gb <= 24);
+      const largest = parsed.reduce((max, item) => Math.max(max, item.gb), 0);
+      const storages = parsed.filter((item) => item.gb >= 32 && (item.gb === largest || item.gb >= 128));
+      const rams = parsed.filter(
+        (item) => item.gb > 0 && item.gb <= (largest > item.gb ? 128 : 24),
+      );
       if (storages.length > 0) storage = storages[storages.length - 1]!.label;
       if (!ram && rams.length > 0) ram = rams[0]!.label;
     }
@@ -197,15 +232,54 @@ export function extractMemory(text: string): MemoryHit {
     }
   }
 
-  return { storage, ram, text: next.replace(/\s+/g, " ").trim() };
+  return { storage, ram, explicitRam, text: next.replace(/\s+/g, " ").trim() };
 }
 
 function memoryLabel(mem: MemoryHit): string {
+  if (mem.explicitRam && mem.ram) {
+    const ram = /RAM$/i.test(mem.ram) ? mem.ram : `${mem.ram} RAM`;
+    return ` ${ram}${mem.storage ? ` ${mem.storage}` : ""}`;
+  }
   if (mem.ram && mem.storage) {
     return ` ${mem.ram.replace(/GB$/i, "")}/${mem.storage}`;
   }
   if (mem.storage) return ` ${mem.storage}`;
   return "";
+}
+
+/** En notebooks la RAM queda explícita: `24GB RAM 1TB`, no `24/1TB`. */
+function macMemoryLabel(mem: MemoryHit): string {
+  const parts: string[] = [];
+  if (mem.ram) {
+    const amount = mem.ram.replace(/\s*RAM$/i, "").replace(/\s+/g, "");
+    parts.push(`${amount} RAM`);
+  }
+  if (mem.storage) parts.push(mem.storage);
+  return parts.length ? ` ${parts.join(" ")}` : "";
+}
+
+function normalizeGenerations(text: string): string {
+  let next = text;
+  const genWord = "GEN(?:ERATION|ERACION)?";
+  next = next.replace(
+    new RegExp(`\\b(\\d{1,2})\\s*(?:ST|ND|RD|TH|ER|RA|DA|TA|MA|VA|NA|RO|DO|TO|MO|VO|NO)\\s*${genWord}\\b`, "g"),
+    (_, n: string) => `GEN ${Number(n)}`,
+  );
+  next = next.replace(new RegExp(`\\b${genWord}\\s*(\\d{1,2})\\b`, "g"), (_, n: string) => `GEN ${Number(n)}`);
+  next = next.replace(
+    new RegExp(`\\b(\\d{1,2})\\s*${genWord}\\b`, "g"),
+    (_, n: string) => `GEN ${Number(n)}`,
+  );
+  return next.replace(/\s+/g, " ").trim();
+}
+
+function takeGeneration(text: string): { gen: string | null; rest: string } {
+  const match = /\bGEN\s*(\d{1,2})\b/.exec(text);
+  if (!match) return { gen: null, rest: text };
+  return {
+    gen: `Gen ${Number(match[1])}`,
+    rest: text.replace(match[0], " ").replace(/\s+/g, " ").trim(),
+  };
 }
 
 function extractColors(text: string): { color: string | null; text: string } {
@@ -267,7 +341,7 @@ function prepare(text: string): { text: string; flags: Flags } {
     .replace(/[()[\]|]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return { text: cleaned, flags };
+  return { text: normalizeGenerations(cleaned), flags };
 }
 
 function done(
@@ -301,6 +375,10 @@ function matchAirpods(text: string, flags: Flags): CanonicalProduct | null {
     const gen = text.match(/\bPRO\s*(\d)\b/)?.[1] ?? text.match(/\b(\d)\b/)?.[1];
     model = gen ? `AirPods Pro ${gen}` : "AirPods Pro";
   } else {
+    const explicit = text.match(/\bGEN\s*(\d{1,2})\b/)?.[1];
+    if (explicit) {
+      return done(`AirPods Gen ${Number(explicit)}`, "AirPods");
+    }
     const gen = text.match(/\bAIRPODS\s*(\d)\b/)?.[1] ?? text.match(/\b(\d)\b/)?.[1] ?? "";
     if (gen === "5" && flags.wireless) model = "AirPods 5 (carga inalámbrica)";
     else if (gen === "5" && flags.anc) model = "AirPods 5 ANC";
@@ -374,7 +452,7 @@ function matchMac(text: string, flags: Flags): CanonicalProduct | null {
     : "";
   const screen = work.match(/\b(13|14|15|16)\b/);
   const inches = !mini && screen ? ` ${screen[1]}"` : "";
-  const model = `${family}${chipLabel}${inches}${memoryLabel(mem)}${keyboardNote(flags)}`;
+  const model = `${family}${inches}${chipLabel}${macMemoryLabel(mem)}${keyboardNote(flags)}`;
   return done(model, "MacBook", mem);
 }
 
@@ -493,8 +571,14 @@ function matchConsole(text: string, flags: Flags): CanonicalProduct | null {
   if (/\bQUEST\b/.test(text)) {
     const mem = extractMemory(text);
     const spec = text.match(/\bQUEST\s*(3\s*S|3S|3|2|PRO)\b/);
+    const { gen } = takeGeneration(text);
     let name = "Meta Quest";
-    if (spec) {
+    if (spec && !/\bGEN\s*\d/.test(text)) {
+      const token = (spec[1] ?? "").replace(/\s+/g, "");
+      name = token === "3S" ? "Meta Quest 3S" : token === "PRO" ? "Meta Quest Pro" : `Meta Quest ${token}`;
+    } else if (gen) {
+      name = `Meta Quest ${gen}`;
+    } else if (spec) {
       const token = (spec[1] ?? "").replace(/\s+/g, "");
       name = token === "3S" ? "Meta Quest 3S" : token === "PRO" ? "Meta Quest Pro" : `Meta Quest ${token}`;
     }
@@ -542,6 +626,34 @@ function matchJbl(text: string): CanonicalProduct | null {
   return done(`${name}${memoryLabel(mem)}`, "Audio/JBL", mem);
 }
 
+function rayBanName(text: string): string {
+  const stripped = text.replace(
+    /\b(?:SHINY|MATTE|MATE|GLOSS|GLOSSY|BRILLANTE|OPACO|BRILLO)\b/g,
+    " ",
+  );
+  const { gen, rest } = takeGeneration(stripped);
+  const frame = (["WAYFARER", "SKYLER", "HEADLINER"] as const).find((item) =>
+    new RegExp(`\\b${item}\\b`).test(rest),
+  );
+  const extras: string[] = [];
+  if (/\bTRANSITIONS\b/.test(rest)) extras.push("Transitions");
+  if (/\bPOLARIZ/.test(rest)) extras.push("Polarized");
+  if (/\bLARGE\b/.test(rest)) extras.push("Large");
+  const mm = rest.match(/\b(\d{2})\s*MM\b/);
+  const meta = /\bMETA\b/.test(rest);
+  if (!meta && !frame && !gen && extras.length === 0 && !mm) {
+    const leftover = titleCase(rest.replace(/\bRAY-?\s*BANS?\b/g, " "));
+    return leftover ? `Ray-Ban ${leftover}` : "Ray-Ban";
+  }
+  const parts = ["Ray-Ban"];
+  if (meta) parts.push("Meta");
+  if (frame) parts.push(frame.charAt(0) + frame.slice(1).toLowerCase());
+  if (gen) parts.push(gen);
+  for (const extra of extras) parts.push(extra);
+  if (mm) parts.push(`${mm[1]}mm`);
+  return parts.join(" ");
+}
+
 function matchOtros(text: string): CanonicalProduct | null {
   if (/\bDJI\b/.test(text) || /\bOSMO\b/.test(text)) {
     if (/\bOSMO\b/.test(text) && /\bPOCKET\b/.test(text)) {
@@ -559,7 +671,14 @@ function matchOtros(text: string): CanonicalProduct | null {
   if (/\bINSTA\s*360\b|\bINSTA360\b/.test(text)) {
     return done(titleCase(text.replace(/\bINSTA\s*360\b/g, "INSTA360")), "Otros");
   }
-  if (/\bRAY-?\s*BAN\b/.test(text)) return done("Ray-Ban Meta", "Otros");
+  if (/\bRAY-?\s*BAN\b/.test(text)) return done(rayBanName(text), "Otros");
+  if (/\bKINDLE\b/.test(text)) {
+    const { gen, rest } = takeGeneration(text);
+    let name = titleCase(rest);
+    if (!/^Kindle\b/i.test(name)) name = `Kindle ${name}`.trim();
+    if (gen) name = `${name} ${gen}`;
+    return done(name.replace(/\s+/g, " ").trim(), "Otros");
+  }
   if (/\bAIRTAGS?\b/.test(text)) {
     const pack = text.match(/\b(\d)\s*(?:PACK|UNIDADES)\b/);
     return done(pack ? `AirTag ${pack[1]} pack` : "AirTag", "Otros");
@@ -567,6 +686,8 @@ function matchOtros(text: string): CanonicalProduct | null {
   if (/\bPENCIL\b/.test(text)) {
     if (/\bPRO\b/.test(text)) return done("Apple Pencil Pro", "Otros");
     if (/\bUSB-?\s*C\b/.test(text)) return done("Apple Pencil USB-C", "Otros");
+    const { gen } = takeGeneration(text);
+    if (gen) return done(`Apple Pencil ${gen}`, "Otros");
     if (/\b2\b/.test(text)) return done("Apple Pencil 2", "Otros");
     return done("Apple Pencil", "Otros");
   }
