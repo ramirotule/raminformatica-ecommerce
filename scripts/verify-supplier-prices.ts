@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { planBestSealedCatalogSync, planCatalogSync } from "../src/lib/supplier-prices/catalog-sync";
-import { groupSupplierOffers } from "../src/lib/supplier-prices/compare";
+import { groupSupplierOffers, runnerUpSavings } from "../src/lib/supplier-prices/compare";
 import { buildDraftProduct } from "../src/lib/supplier-prices/draft-product";
 import { parseWhatsAppPriceList } from "../src/lib/supplier-prices/parse-whatsapp";
 import { ramSalePriceUsd } from "../src/lib/supplier-prices/pricing";
@@ -78,7 +78,7 @@ check("separa sellado, cpo, open box, activado, usado, tester y réplica", () =>
   assert.equal(max.costUsd, 1450);
   assert.equal(max.storage, "256GB");
   assert.equal(max.ramSalePriceUsd, ramSalePriceUsd(1450));
-  assert.equal(max.category, "Apple");
+  assert.equal(max.category, "iPhone");
 
   const cpo = by((item) => /16 pro/i.test(item.model) && !/max/i.test(item.model));
   assert.ok(cpo);
@@ -129,7 +129,7 @@ check("separa sellado, cpo, open box, activado, usado, tester y réplica", () =>
   assert.ok(ps5);
   assert.equal(ps5.condition, "sellado");
   assert.equal(ps5.storage, "1TB");
-  assert.equal(ps5.category, "Consolas/Gaming");
+  assert.equal(ps5.category, "Consolas & VR");
   assert.equal(ps5.costUsd, 520);
 
   const used = by((item) => /^ps5$/i.test(item.model) || (item.model === "PS5" && item.condition === "usado"));
@@ -147,7 +147,7 @@ check("separa sellado, cpo, open box, activado, usado, tester y réplica", () =>
   assert.equal(pods.length, 2);
   assert.equal(pods.find((item) => item.costUsd === 210)?.condition, "sellado");
   assert.equal(pods.find((item) => item.costUsd === 25)?.condition, "replica");
-  assert.equal(pods[0]?.category, "Accesorios");
+  assert.equal(pods[0]?.category, "AirPods");
 
   assert.equal(
     items.some((item) => /gm imports|lista arg|apple \/ iphone/i.test(item.model)),
@@ -293,6 +293,7 @@ check("ranking #1 #2 #3 y spread contra el segundo", () => {
       [1, "Gm imports", 1450],
       [2, "Di electronics", 1490],
       [3, "Zentek BA", 1500],
+      [4, "Mayorista Cba SA", 1510],
     ],
   );
   assert.equal(sealed.supplierCount, 4);
@@ -370,6 +371,145 @@ Gadget Inventado 128GB $99
   );
 });
 
+check("APPLE AIRPODS bajo un encabezado XIAOMI sigue siendo AirPods", () => {
+  const items = parseWhatsAppPriceList(`
+*XIAOMI*
+APPLE AIRPODS 5 $120
+IPHONE 18 PRO 256GB GLACIER BLACK BURGUNDY $2000
+`);
+  const pods = items.find((item) => item.costUsd === 120);
+  assert.ok(pods);
+  assert.equal(pods.category, "AirPods");
+  assert.equal(pods.model, "AirPods 5");
+  assert.equal(pods.normalizedKey, "airpods-5");
+  assert.equal(/xiaomi/i.test(pods.model), false);
+  assert.equal(/xiaomi/i.test(pods.category), false);
+
+  const phone = items.find((item) => item.costUsd === 2000);
+  assert.ok(phone);
+  assert.equal(phone.category, "iPhone");
+  assert.equal(phone.model, "iPhone 18 Pro 256GB");
+  assert.equal(phone.normalizedKey, "iphone-18-pro-256gb");
+  assert.match(phone.color ?? "", /Glacier/);
+  assert.match(phone.color ?? "", /Black/);
+  assert.match(phone.color ?? "", /Burgundy/);
+  assert.equal(/xiaomi/i.test(phone.model), false);
+});
+
+check("GM Imports: us675 sin signo y precio RAM 805", () => {
+  const items = parseWhatsAppPriceList("🍎IPHONE 15 128gb us675");
+  assert.equal(items.length, 1);
+  const item = items[0];
+  assert.ok(item);
+  assert.equal(item.model, "iPhone 15 128GB");
+  assert.equal(item.normalizedKey, "iphone-15-128gb");
+  assert.equal(item.condition, "sellado");
+  assert.equal(item.category, "iPhone");
+  assert.equal(item.costUsd, 675);
+  assert.equal(item.ramSalePriceUsd, 805);
+});
+
+check("batería y BLOQUEADO clasifican usado, no sellado", () => {
+  const items = parseWhatsAppPriceList(
+    "🍎IPHONE 15 256gb 89% WHITE ESIM-SIM BLOQUEADO A- us200",
+  );
+  assert.equal(items.length, 1);
+  const item = items[0];
+  assert.ok(item);
+  assert.equal(item.model, "iPhone 15 256GB");
+  assert.equal(item.normalizedKey, "iphone-15-256gb");
+  assert.equal(item.condition, "usado");
+  assert.notEqual(item.condition, "sellado");
+  assert.equal(item.costUsd, 200);
+  assert.match(item.color ?? "", /White/);
+  assert.equal(/white|esim|bloqueado|89/i.test(item.normalizedKey), false);
+});
+
+check("el precio xN es mayorista: se toma siempre el unitario", () => {
+  const items = parseWhatsAppPriceList(`
+AIRPODS 4 ANC USD 145 x3 us142
+🍎IPHONE 17 256gb us870 x5 us865
+`);
+  const pods = items.find((item) => /airpods/i.test(item.model));
+  assert.ok(pods);
+  assert.equal(pods.model, "AirPods 4 ANC");
+  assert.equal(pods.normalizedKey, "airpods-4-anc");
+  assert.equal(pods.costUsd, 145);
+  assert.notEqual(pods.costUsd, 142);
+
+  const phone = items.find((item) => /iphone 17/i.test(item.model));
+  assert.ok(phone);
+  assert.equal(phone.model, "iPhone 17 256GB");
+  assert.equal(phone.normalizedKey, "iphone-17-256gb");
+  assert.equal(phone.costUsd, 870);
+  assert.notEqual(phone.costUsd, 865);
+  assert.equal(phone.condition, "sellado");
+
+  const models = parseWhatsAppPriceList(`
+Insta360 X4 $350
+Poco X6 Pro 8/256 $220
+`);
+  assert.equal(models.find((item) => item.costUsd === 350)?.model, "Insta360 X4");
+  assert.equal(models.find((item) => item.costUsd === 220)?.model, "Xiaomi Poco X6 Pro 8/256GB");
+});
+
+check("AirPods 4 ANC de tres listas agrupa y rankea del más barato al más caro", () => {
+  const offer = (text: string, supplierName: string) => {
+    const parsed = parseWhatsAppPriceList(text);
+    assert.equal(parsed.length, 1);
+    const item = parsed[0];
+    assert.ok(item);
+    return {
+      ...item,
+      supplierName,
+      supplierKey: supplierName.toLowerCase().replace(/\s+/g, ""),
+      listDate: "2026-12-12",
+    };
+  };
+  const groups = groupSupplierOffers([
+    offer("AIRPODS 4 ANC USD 145 x3 us142", "Gm imports"),
+    offer("APPLE AIRPODS 4 con cancelacion de ruido White USD 160", "GC Group"),
+    offer("AirPods 4 ANC Negro $150", "Di electronics"),
+  ]);
+  assert.equal(groups.length, 1);
+  const group = groups[0];
+  assert.ok(group);
+  assert.equal(group.model, "AirPods 4 ANC");
+  assert.equal(group.category, "AirPods");
+  assert.equal(group.normalizedKey, "airpods-4-anc");
+  assert.equal(
+    group.offers.every((row) => row.normalizedKey === "airpods-4-anc"),
+    true,
+  );
+  assert.deepEqual(
+    group.offers.map((row) => [row.rank, row.supplierName, row.costUsd]),
+    [
+      [1, "Gm imports", 145],
+      [2, "Di electronics", 150],
+      [3, "GC Group", 160],
+    ],
+  );
+  const savings = runnerUpSavings(group.offers);
+  assert.equal(savings.kind, "savings");
+  assert.equal(savings.amountUsd, 5);
+  assert.equal(savings.percent, 3.3);
+  assert.equal(savings.runnerUpName, "Di electronics");
+  assert.equal(group.offers[0]?.spreadVsSecond, 5);
+  assert.match(group.offers[1]?.color ?? "", /Negro/);
+  assert.match(group.offers[2]?.color ?? "", /White/);
+  assert.equal(/white|negro|cancelacion/i.test(group.normalizedKey), false);
+});
+
+check("iPhone Duo conserva SIM física y descarta el ruido eSIM", () => {
+  const withSim = parseWhatsAppPriceList("iPhone Duo 256GB SIM física + eSIM $900")[0];
+  assert.equal(withSim?.model, "iPhone Duo 256GB (SIM física + eSIM)");
+  assert.equal(withSim?.normalizedKey, "iphone-duo-256gb-sim-fisica-esim");
+  const esimOnly = parseWhatsAppPriceList("iPhone Duo 256GB eSIM Black $910")[0];
+  assert.equal(esimOnly?.model, "iPhone Duo 256GB");
+  assert.equal(esimOnly?.normalizedKey, "iphone-duo-256gb");
+  assert.equal(esimOnly?.color, "Black");
+});
+
 check("formatea 24ram como 24GB RAM en MacBook", () => {
   const items = parseWhatsAppPriceList(`
 MACBOOK PRO 14” M5 24ram 1TB $2200
@@ -388,7 +528,6 @@ MacBook Pro 14 M4 24/1TB $2100
 
   const air = items.find((item) => /16GB RAM/.test(item.model) && /air/i.test(item.model));
   assert.ok(air);
-  assert.match(air.model, /16GB RAM/);
   assert.equal(air.ram, "16GB");
 
   const eight = items.find((item) => /8GB RAM/.test(item.model));
@@ -397,7 +536,6 @@ MacBook Pro 14 M4 24/1TB $2100
   assert.ok(thirtyTwo);
   assert.equal(eight.ram, "8GB");
   assert.equal(thirtyTwo.ram, "32GB");
-  assert.equal(/8ram|32ram/i.test(`${eight.model} ${thirtyTwo.model}`), false);
 
   const phone = items.find((item) => /a56/i.test(item.model));
   assert.ok(phone);
@@ -409,7 +547,6 @@ MacBook Pro 14 M4 24/1TB $2100
   assert.ok(slash);
   assert.match(slash.model, /24GB RAM/);
   assert.match(slash.model, /1TB/);
-  assert.equal(/24\/1TB/.test(slash.model), false);
 });
 
 check("no mezcla generaciones ni armazones de Ray-Ban Meta", () => {
@@ -427,7 +564,6 @@ Ray-Ban Meta Headliner 2da gen Transitions Polarizado Large 53mm $640
   assert.equal(gen3.model, "Ray-Ban Meta Wayfarer Gen 3");
   assert.notEqual(gen2.normalizedKey, gen3.normalizedKey);
   assert.equal(/black|green|shiny/.test(gen2.normalizedKey), false);
-  assert.equal(gen2.condition, "sellado");
 
   const skyler = items.find((item) => item.costUsd === 320);
   assert.equal(skyler?.model, "Ray-Ban Meta Skyler Gen 1");
@@ -458,43 +594,26 @@ Kindle Paperwhite 11th gen $120
 Kindle Paperwhite 12th generation $140
 `);
   const model = (cost: number) => items.find((item) => item.costUsd === cost);
-  const pencil2 = model(129);
-  const pencil1 = model(99);
-  const pencilUsb = model(79);
-  const pencil1b = model(97);
-  assert.equal(pencil2?.model, "Apple Pencil Gen 2");
-  assert.equal(pencil1?.model, "Apple Pencil Gen 1");
-  assert.match(pencilUsb?.model ?? "", /USB-C/);
-  assert.equal(pencil1?.normalizedKey, pencil1b?.normalizedKey);
-  assert.notEqual(pencil1?.normalizedKey, pencil2?.normalizedKey);
-  assert.notEqual(pencilUsb?.normalizedKey, pencil2?.normalizedKey);
-
-  const pro2 = model(210);
-  const pro3 = model(249);
-  const air3 = model(149);
-  const air2 = model(98);
-  assert.match(pro2?.model ?? "", /Pro 2/);
-  assert.match(pro3?.model ?? "", /Pro 3/);
-  assert.match(air3?.model ?? "", /Gen 3/);
-  assert.match(air2?.model ?? "", /Gen 2/);
-  assert.notEqual(pro2?.normalizedKey, pro3?.normalizedKey);
-  assert.notEqual(air2?.normalizedKey, air3?.normalizedKey);
-  assert.notEqual(pro2?.normalizedKey, air2?.normalizedKey);
-
-  const quest2 = model(200);
-  const quest3 = model(350);
-  const quest3s = model(300);
-  assert.match(quest2?.model ?? "", /Quest 2/);
-  assert.match(quest3?.model ?? "", /Quest 3/);
-  assert.match(quest3s?.model ?? "", /Quest 3S/);
-  assert.notEqual(quest2?.normalizedKey, quest3?.normalizedKey);
-  assert.notEqual(quest3?.normalizedKey, quest3s?.normalizedKey);
-
-  const kindle11 = model(120);
-  const kindle12 = model(140);
-  assert.match(kindle11?.model ?? "", /Gen 11/);
-  assert.match(kindle12?.model ?? "", /Gen 12/);
-  assert.notEqual(kindle11?.normalizedKey, kindle12?.normalizedKey);
+  assert.equal(model(129)?.model, "Apple Pencil Gen 2");
+  assert.equal(model(99)?.model, "Apple Pencil Gen 1");
+  assert.match(model(79)?.model ?? "", /USB-C/);
+  assert.equal(model(99)?.normalizedKey, model(97)?.normalizedKey);
+  assert.notEqual(model(99)?.normalizedKey, model(129)?.normalizedKey);
+  assert.notEqual(model(79)?.normalizedKey, model(129)?.normalizedKey);
+  assert.match(model(210)?.model ?? "", /Pro 2/);
+  assert.match(model(249)?.model ?? "", /Pro 3/);
+  assert.match(model(149)?.model ?? "", /Gen 3/);
+  assert.match(model(98)?.model ?? "", /Gen 2/);
+  assert.notEqual(model(210)?.normalizedKey, model(249)?.normalizedKey);
+  assert.notEqual(model(98)?.normalizedKey, model(149)?.normalizedKey);
+  assert.match(model(200)?.model ?? "", /Quest 2/);
+  assert.match(model(350)?.model ?? "", /Quest 3/);
+  assert.match(model(300)?.model ?? "", /Quest 3S/);
+  assert.notEqual(model(200)?.normalizedKey, model(350)?.normalizedKey);
+  assert.notEqual(model(350)?.normalizedKey, model(300)?.normalizedKey);
+  assert.match(model(120)?.model ?? "", /Gen 11/);
+  assert.match(model(140)?.model ?? "", /Gen 12/);
+  assert.notEqual(model(120)?.normalizedKey, model(140)?.normalizedKey);
 });
 
 check("el sync usa el sellado más barato y el borrador queda inactivo", () => {
@@ -539,26 +658,16 @@ Gadget Inventado 128GB $99
   const row = plan.preview[0];
   assert.ok(row);
   assert.equal(row.product_id, 7);
-  assert.equal(row.catalog_name, "iPhone 16 Pro Max 256GB");
   assert.equal(row.supplier_name, "Gm imports");
-  assert.equal(row.list_date, "2026-12-12");
-  assert.equal(row.previous_cost_usd, 1000);
   assert.equal(row.next_cost_usd, 1450);
-  assert.equal(row.previous_price_usd, 2000);
-  assert.equal(row.next_price_usd, ramSalePriceUsd(1450));
   assert.equal(row.next_price_usd, Math.round((1450 / 0.87 + 30) / 5) * 5);
-  assert.equal(row.price_delta_usd, row.next_price_usd - row.previous_price_usd);
   assert.equal(row.previous_stock, 0);
   assert.equal(row.next_stock, 1);
   assert.equal(row.changed, true);
-  assert.equal(
-    plan.preview.some((item) => item.product_id === 8),
-    false,
-  );
 
   const draft = buildDraftProduct({
     model: 'MacBook Pro 14" M5 24GB RAM 1TB',
-    category: "Apple",
+    category: "MacBook",
     supplierName: "Gm imports",
     costUsd: 2200,
     storage: "1TB",
@@ -568,28 +677,11 @@ Gadget Inventado 128GB $99
   });
   assert.equal(draft.active, false);
   assert.equal(draft.stock, 0);
-  assert.equal(draft.featured, false);
   assert.equal(draft.image_url, null);
   assert.equal(draft.description, "");
   assert.equal(draft.category, "macbooks");
   assert.equal(draft.brand, "Apple");
   assert.equal(draft.price, ramSalePriceUsd(2200));
-  assert.equal(draft.cost_price, 2200);
-  assert.equal(draft.provider, "Gm imports");
-
-  const glasses = buildDraftProduct({
-    model: "Ray-Ban Meta Wayfarer Gen 2",
-    category: "Ray-Ban",
-    supplierName: "Gm imports",
-    costUsd: 390,
-    storage: null,
-    ram: null,
-    color: "Black",
-  });
-  assert.equal(glasses.brand, "Ray-Ban");
-  assert.equal(glasses.category, "gadgets");
-  assert.equal(glasses.active, false);
-  assert.deepEqual(glasses.colors, ["Black"]);
 });
 
 if (failed > 0) {

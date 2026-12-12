@@ -1,16 +1,50 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { AdminFormModal } from "@/components/admin/AdminFormModal";
 import { formatAmount } from "@/lib/format";
-import { groupSupplierOffers } from "@/lib/supplier-prices/compare";
+import { categoryRank } from "@/lib/supplier-prices/canonicalize";
+import {
+  groupSupplierOffers,
+  runnerUpSavings,
+  type RunnerUpSavings,
+} from "@/lib/supplier-prices/compare";
 import { foldText } from "@/lib/supplier-prices/text";
 import {
   CONDITION_LABELS,
   ITEM_CONDITIONS,
+  type ComparisonGroup,
   type ItemCondition,
   type SupplierOffer,
 } from "@/lib/supplier-prices/types";
+
+type ConditionFilter =
+  | "sellado"
+  | "cpo"
+  | "open_box"
+  | "activado_resellado"
+  | "usado_tester"
+  | "replica"
+  | "todos";
+
+type SortKey = "category" | "savings" | "suppliers" | "cost";
+
+const CONDITION_FILTERS: { id: ConditionFilter; label: string; values: ItemCondition[] }[] = [
+  { id: "sellado", label: "Sellado", values: ["sellado"] },
+  { id: "cpo", label: "CPO", values: ["cpo"] },
+  { id: "open_box", label: "Open Box", values: ["open_box"] },
+  { id: "activado_resellado", label: "Activado / Resellado", values: ["activado", "resellado"] },
+  { id: "usado_tester", label: "Usado / Tester", values: ["usado", "tester"] },
+  { id: "replica", label: "Réplica", values: ["replica"] },
+  { id: "todos", label: "Todos", values: [...ITEM_CONDITIONS] },
+];
+
+const SORTS: { id: SortKey; label: string }[] = [
+  { id: "category", label: "Categoría y producto" },
+  { id: "savings", label: "Mayor ahorro" },
+  { id: "suppliers", label: "Más proveedores" },
+  { id: "cost", label: "Menor costo" },
+];
 
 const KNOWN_SUPPLIERS = [
   "Gm imports",
@@ -100,12 +134,9 @@ type SyncResult = {
   ok?: boolean;
   error?: string;
   warning?: string;
-  dry_run?: boolean;
-  matched?: number;
+  summary?: string;
   would_update?: number;
   updated?: number;
-  skipped?: number;
-  summary?: string;
   preview?: SyncRow[];
 };
 
@@ -166,6 +197,64 @@ function formatDate(iso: string): string {
   return `${day}/${month}/${year}`;
 }
 
+function formatListDay(iso: string): string {
+  const [, month, day] = iso.split("-");
+  if (!month || !day) return iso;
+  return `${day}/${month}`;
+}
+
+function formatPct(value: number): string {
+  return `${value.toLocaleString("es-AR", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })}%`;
+}
+
+function diffVsBest(cost: number, best: number): string {
+  const diff = Math.round((cost - best) * 100) / 100;
+  if (diff <= 0) return "Mejor precio";
+  const amount = Number.isInteger(diff)
+    ? formatAmount(diff)
+    : diff.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `+$${amount} USD`;
+}
+
+function priceSummary(group: ComparisonGroup, savings: RunnerUpSavings): string {
+  const best = group.offers[0];
+  if (!best) return group.model;
+  const tie = savings.kind === "tie" ? " (empate)" : "";
+  const lines = [
+    `${group.model} · ${CONDITION_LABELS[group.condition]}`,
+    `Mejor costo: ${formatUsd(best.costUsd)} — ${savings.leaderNames.join(" / ")}${tie}`,
+    `Precio venta RAM: ${formatUsd(best.ramSalePriceUsd)}`,
+  ];
+  if (savings.kind === "savings" && savings.runnerUpName) {
+    lines.push(`Ahorro vs ${savings.runnerUpName}: ${formatUsd(savings.amountUsd)}`);
+  }
+  return lines.join("\n");
+}
+
+function sortGroups(groups: ComparisonGroup[], sort: SortKey): ComparisonGroup[] {
+  const copy = [...groups];
+  copy.sort((a, b) => {
+    if (sort === "savings") {
+      const delta = runnerUpSavings(b.offers).amountUsd - runnerUpSavings(a.offers).amountUsd;
+      if (delta !== 0) return delta;
+    } else if (sort === "suppliers") {
+      if (b.supplierCount !== a.supplierCount) return b.supplierCount - a.supplierCount;
+    } else if (sort === "cost") {
+      const delta = (a.offers[0]?.costUsd ?? 0) - (b.offers[0]?.costUsd ?? 0);
+      if (delta !== 0) return delta;
+    } else {
+      const byCategory = categoryRank(a.category) - categoryRank(b.category);
+      if (byCategory !== 0) return byCategory;
+      if (a.category !== b.category) return a.category.localeCompare(b.category, "es");
+    }
+    return a.model.localeCompare(b.model, "es");
+  });
+  return copy;
+}
+
 function isCondition(value: string): value is ItemCondition {
   return (ITEM_CONDITIONS as readonly string[]).includes(value);
 }
@@ -200,22 +289,21 @@ export function SupplierPriceBoard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [conditions, setConditions] = useState<Set<ItemCondition>>(
-    () => new Set(["sellado"]),
-  );
+  const [conditionFilter, setConditionFilter] = useState<ConditionFilter>("sellado");
+  const [sort, setSort] = useState<SortKey>("category");
   const [category, setCategory] = useState("");
+  const [multiOnly, setMultiOnly] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [catalogView, setCatalogView] = useState<"all" | "suggested">("all");
-  const [sortMode, setSortMode] = useState<"name" | "suppliers" | "savings">("name");
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncPreview, setSyncPreview] = useState<SyncResult | null>(null);
   const [syncBusy, setSyncBusy] = useState<"preview" | "apply" | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [draftBusy, setDraftBusy] = useState<string | null>(null);
-  const [draftLinks, setDraftLinks] = useState<
-    Record<string, { id: number; name: string }>
-  >({});
+  const [draftLinks, setDraftLinks] = useState<Record<string, { id: number; name: string }>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -295,70 +383,62 @@ export function SupplierPriceBoard() {
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
   }, [data]);
 
-  const categories = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of data?.items ?? []) {
-      if (item.category) set.add(item.category);
-    }
-    return [...set].sort((a, b) => a.localeCompare(b, "es"));
-  }, [data]);
-
-  const groups = useMemo(() => {
+  const filteredGroups = useMemo(() => {
     const needle = foldText(query.trim());
+    const allowed = new Set(
+      CONDITION_FILTERS.find((filter) => filter.id === conditionFilter)?.values ?? ["sellado"],
+    );
     const offers = (data?.items ?? [])
       .filter((item) => enabled.has(item.list_id))
       .map(toOffer)
       .filter((item): item is SupplierOffer => item != null)
-      .filter((item) => conditions.has(item.condition))
-      .filter((item) => !category || item.category === category)
+      .filter((item) => allowed.has(item.condition))
       .filter((item) => {
         if (!needle) return true;
         const hay = foldText(
-          `${item.model} ${item.category} ${item.supplierName} ${item.color ?? ""} ${item.storage ?? ""} ${item.ram ?? ""}`,
+          `${item.model} ${item.category} ${item.supplierName} ${item.color ?? ""} ${item.storage ?? ""} ${item.ram ?? ""} ${item.rawLine}`,
         );
         return hay.includes(needle);
       });
-    return groupSupplierOffers(offers);
-  }, [data, enabled, conditions, category, query]);
+    const grouped = groupSupplierOffers(offers);
+    return multiOnly ? grouped.filter((group) => group.supplierCount >= 2) : grouped;
+  }, [data, enabled, conditionFilter, multiOnly, query]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const group of filteredGroups) {
+      counts.set(group.category, (counts.get(group.category) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .filter(([, count]) => count > 0)
+      .sort((a, b) => categoryRank(a[0]) - categoryRank(b[0]) || a[0].localeCompare(b[0], "es"));
+  }, [filteredGroups]);
+
+  const activeCategory = categoryCounts.some(([name]) => name === category) ? category : "";
+
+  const groups = useMemo(() => {
+    const visible = activeCategory
+      ? filteredGroups.filter((group) => group.category === activeCategory)
+      : filteredGroups;
+    return sortGroups(visible, sort);
+  }, [filteredGroups, activeCategory, sort]);
 
   const visibleGroups = useMemo(() => {
     const matches = data?.catalog_matches ?? {};
     const annotated = groups.map((group) => {
       const hit = matches[group.normalizedKey];
       const draft = draftLinks[group.normalizedKey];
-      const inCatalog = Boolean(hit?.inCatalog || draft);
       return {
         ...group,
-        inCatalog,
+        inCatalog: Boolean(hit?.inCatalog || draft),
         matchedCatalogProductId: draft?.id ?? hit?.matchedCatalogProductId ?? null,
-        matchedCatalogProductName:
-          draft?.name ?? hit?.matchedCatalogProductName ?? null,
+        matchedCatalogProductName: draft?.name ?? hit?.matchedCatalogProductName ?? null,
       };
     });
-    const filtered =
-      catalogView === "suggested"
-        ? data?.catalog_ready
-          ? annotated.filter((group) => !group.inCatalog)
-          : []
-        : annotated;
-    const sorted = [...filtered];
-    if (sortMode === "suppliers") {
-      sorted.sort(
-        (a, b) =>
-          b.supplierCount - a.supplierCount ||
-          (b.offers[0]?.spreadVsSecond ?? 0) - (a.offers[0]?.spreadVsSecond ?? 0) ||
-          a.model.localeCompare(b.model, "es"),
-      );
-    } else if (sortMode === "savings") {
-      sorted.sort(
-        (a, b) =>
-          (b.offers[0]?.spreadVsSecond ?? -1) - (a.offers[0]?.spreadVsSecond ?? -1) ||
-          b.supplierCount - a.supplierCount ||
-          a.model.localeCompare(b.model, "es"),
-      );
-    }
-    return sorted;
-  }, [groups, data, catalogView, sortMode, draftLinks]);
+    if (catalogView !== "suggested") return annotated;
+    if (!data?.catalog_ready) return [];
+    return annotated.filter((group) => !group.inCatalog);
+  }, [groups, data, catalogView, draftLinks]);
 
   const suggestedCount = useMemo(() => {
     if (!data?.catalog_ready) return 0;
@@ -369,9 +449,7 @@ export function SupplierPriceBoard() {
       if (item.condition !== "sellado" || !enabled.has(item.list_id)) continue;
       if (seen.has(item.normalized_key)) continue;
       seen.add(item.normalized_key);
-      if (!matches[item.normalized_key]?.inCatalog && !draftLinks[item.normalized_key]) {
-        count += 1;
-      }
+      if (!matches[item.normalized_key]?.inCatalog && !draftLinks[item.normalized_key]) count += 1;
     }
     return count;
   }, [data, enabled, draftLinks]);
@@ -399,9 +477,7 @@ export function SupplierPriceBoard() {
         setSyncOpen(true);
         return;
       }
-      setSyncNotice(
-        body.warning ?? body.summary ?? `Se actualizaron ${body.updated ?? 0} productos.`,
-      );
+      setSyncNotice(body.warning ?? body.summary ?? `Se actualizaron ${body.updated ?? 0} productos.`);
       setSyncOpen(false);
       setSyncPreview(null);
     } catch {
@@ -462,13 +538,16 @@ export function SupplierPriceBoard() {
     }
   };
 
-  const toggleCondition = (condition: ItemCondition) => {
-    setConditions((prev) => {
-      const next = new Set(prev);
-      if (next.has(condition)) next.delete(condition);
-      else next.add(condition);
-      return next;
-    });
+  const copyPrice = async (group: ComparisonGroup) => {
+    try {
+      await navigator.clipboard.writeText(priceSummary(group, runnerUpSavings(group.offers)));
+      setCopied(group.key);
+      window.setTimeout(() => {
+        setCopied((current) => (current === group.key ? null : current));
+      }, 1600);
+    } catch {
+      setError("No se pudo copiar el precio");
+    }
   };
 
   return (
@@ -477,9 +556,8 @@ export function SupplierPriceBoard() {
         <div>
           <h1 className="text-2xl font-bold">Precios Proveedores</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted">
-            Compará listas de WhatsApp. El sellado no se mezcla con CPO, open box,
-            activado, usado, tester ni réplica. Precio RAM = (costo / 0.87) + 30,
-            redondeado al múltiplo de 5 USD.
+            El mismo producto de cada proveedor, del más barato al más caro.
+            Precio RAM = (costo / 0.87) + 30, al múltiplo de 5 USD.
           </p>
         </div>
         <button
@@ -496,9 +574,8 @@ export function SupplierPriceBoard() {
           <div>
             <h2 className="text-sm font-bold">Actualizar precios del catálogo</h2>
             <p className="mt-1 max-w-2xl text-[13px] text-muted">
-              Toma el proveedor <strong>sellado</strong> más barato de las listas activas
-              y actualiza costo, precio RAM y stock de los productos que coinciden.
-              No crea ni borra productos, y no toca los que no matchean.
+              Toma el proveedor sellado más barato de las listas activas y actualiza costo,
+              precio RAM y stock de los productos que coinciden. No crea ni borra productos.
             </p>
           </div>
           <button
@@ -524,261 +601,329 @@ export function SupplierPriceBoard() {
         </p>
       )}
 
-      <div className="mb-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px]">
+      <div className="mb-4 space-y-3">
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder='Buscar: "iPhone 18 Pro Max", "PS5", "AirPods"'
+          placeholder="Buscar: airpods, iphone 17 pro max, ps5"
+          aria-label="Buscar"
           className={inputClass}
         />
-        <select
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          className={inputClass}
-        >
-          <option value="">Todas las categorías</option>
-          {categories.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="mb-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setConditions(new Set(ITEM_CONDITIONS))}
-          className={`cursor-pointer rounded-full border px-3 py-1 text-[12.5px] font-semibold ${
-            conditions.size === ITEM_CONDITIONS.length
-              ? "border-primary bg-primary-soft text-primary-dark"
-              : "border-border bg-surface text-muted"
-          }`}
-        >
-          Todas
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (catalogView === "suggested") {
-              setCatalogView("all");
-              return;
-            }
-            setCatalogView("suggested");
-            setSortMode("suppliers");
-            setConditions(new Set(["sellado"]));
-          }}
-          className={`cursor-pointer rounded-full border px-3 py-1 text-[12.5px] font-semibold ${
-            catalogView === "suggested"
-              ? "border-transparent bg-primary-soft text-primary-dark"
-              : "border-border bg-surface text-muted"
-          }`}
-        >
-          Sugeridos (no están en catálogo){data?.catalog_ready ? ` · ${suggestedCount}` : ""}
-        </button>
-        <select
-          value={sortMode}
-          onChange={(event) =>
-            setSortMode(event.target.value as "name" | "suppliers" | "savings")
-          }
-          className="rounded-full border border-border bg-surface px-3 py-1 text-[12.5px] font-semibold text-foreground outline-none"
-          aria-label="Orden"
-        >
-          <option value="name">Orden: nombre</option>
-          <option value="suppliers">Orden: más proveedores</option>
-          <option value="savings">Orden: mayor ahorro</option>
-        </select>
-        {ITEM_CONDITIONS.map((condition) => {
-          const on = conditions.has(condition);
-          return (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-[12px] font-semibold text-muted">Estado</span>
+            <select
+              value={conditionFilter}
+              onChange={(e) => setConditionFilter(e.target.value as ConditionFilter)}
+              className={inputClass}
+            >
+              {CONDITION_FILTERS.map((filter) => (
+                <option key={filter.id} value={filter.id}>
+                  {filter.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[12px] font-semibold text-muted">Ordenar por</span>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SortKey)}
+              className={inputClass}
+            >
+              {SORTS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (catalogView === "suggested") {
+                setCatalogView("all");
+                return;
+              }
+              setCatalogView("suggested");
+              setSort("suppliers");
+              setConditionFilter("sellado");
+            }}
+            className={`cursor-pointer rounded-full border px-3 py-1 text-[12.5px] font-semibold ${
+              catalogView === "suggested"
+                ? "border-transparent bg-primary-soft text-primary-dark"
+                : "border-border bg-surface text-muted"
+            }`}
+          >
+            Sugeridos (no están en catálogo){data?.catalog_ready ? ` · ${suggestedCount}` : ""}
+          </button>
+        </div>
+        <p className="text-sm text-muted">
+          {visibleGroups.length} producto{visibleGroups.length === 1 ? "" : "s"} con los filtros actuales
+          {data?.truncated ? " · se muestran las listas más recientes" : ""}
+          {data?.catalog_ready === false ? " · no pude cruzar con el catálogo" : ""}
+        </p>
+        {categoryCounts.length > 0 && (
+          <div className="flex flex-wrap gap-2">
             <button
-              key={condition}
               type="button"
-              onClick={() => toggleCondition(condition)}
+              onClick={() => setCategory("")}
               className={`cursor-pointer rounded-full border px-3 py-1 text-[12.5px] font-semibold ${
-                on ? `border-transparent ${BADGE[condition]}` : "border-border bg-surface text-muted"
+                activeCategory === ""
+                  ? "border-primary bg-primary-soft text-primary-dark"
+                  : "border-border bg-surface text-muted"
               }`}
             >
-              {CONDITION_LABELS[condition]}
+              Todos {filteredGroups.length}
             </button>
-          );
-        })}
-      </div>
-
-      <div className="mb-6 rounded-xl border border-border bg-surface p-4">
-        <div className="mb-2 text-[11px] font-bold tracking-wide text-muted uppercase">
-          Proveedores activos
-        </div>
-        {loading && !data ? (
-          <p className="text-sm text-muted">Cargando listas…</p>
-        ) : supplierGroups.length === 0 ? (
-          <p className="text-sm text-muted">Todavía no hay listas guardadas.</p>
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {supplierGroups.map((group) => {
-              const allOn = group.lists.every((list) => enabled.has(list.id));
-              return (
-                <div key={group.lists[0]!.supplier_key} className="rounded-lg bg-background p-3">
-                  <label className="flex items-center gap-2 text-sm font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={allOn}
-                      onChange={() => {
-                        for (const list of group.lists) {
-                          if (enabled.has(list.id) !== !allOn) {
-                            void toggleList(list, !allOn);
-                          }
-                        }
-                      }}
-                    />
-                    {group.name}
-                  </label>
-                  <div className="mt-2 flex flex-wrap gap-2 pl-6">
-                    {group.lists.map((list) => (
-                      <label
-                        key={list.id}
-                        className="flex items-center gap-1.5 text-[12.5px] text-muted"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={enabled.has(list.id)}
-                          onChange={(e) => void toggleList(list, e.target.checked)}
-                        />
-                        {formatDate(list.list_date)}
-                        {!list.active ? " · anterior" : ""}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
+            {categoryCounts.map(([name, count]) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setCategory(name)}
+                className={`cursor-pointer rounded-full border px-3 py-1 text-[12.5px] font-semibold ${
+                  activeCategory === name
+                    ? "border-primary bg-primary-soft text-primary-dark"
+                    : "border-border bg-surface text-muted"
+                }`}
+              >
+                {name} {count}
+              </button>
+            ))}
           </div>
         )}
       </div>
 
-      {loading && !data ? null : groups.length === 0 ? (
+      <div className="mb-6 rounded-xl border border-border bg-surface p-4">
+        <Switch
+          checked={multiOnly}
+          onChange={setMultiOnly}
+          label="Solo productos con 2+ proveedores"
+          hint="Para comparar el mismo producto entre listas."
+        />
+        <div className="mt-4 border-t border-border-soft pt-4">
+          <div className="mb-2 text-[11px] font-bold tracking-wide text-muted uppercase">
+            Listas de proveedores
+          </div>
+          {loading && !data ? (
+            <p className="text-sm text-muted">Cargando listas…</p>
+          ) : supplierGroups.length === 0 ? (
+            <p className="text-sm text-muted">Todavía no hay listas guardadas.</p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {supplierGroups.map((group) => {
+                const allOn = group.lists.every((list) => enabled.has(list.id));
+                return (
+                  <div key={group.lists[0]!.supplier_key} className="rounded-lg bg-background p-3">
+                    <Switch
+                      checked={allOn}
+                      onChange={(next) => {
+                        for (const list of group.lists) {
+                          if (enabled.has(list.id) !== next) void toggleList(list, next);
+                        }
+                      }}
+                      label={group.name}
+                    />
+                    <div className="mt-3 flex flex-col gap-2 pl-1">
+                      {group.lists.map((list) => (
+                        <Switch
+                          key={list.id}
+                          checked={enabled.has(list.id)}
+                          onChange={(next) => void toggleList(list, next)}
+                          label={`Lista ${formatListDay(list.list_date)}`}
+                          hint={
+                            list.active
+                              ? `${list.item_count} ítems`
+                              : `Lista anterior · ${list.item_count} ítems`
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {loading && !data ? null : visibleGroups.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
           <div className="font-semibold">No hay productos para esos filtros</div>
           <p className="mt-1 text-sm text-muted">
-            Importá una lista o activá otro proveedor, condición o categoría.
-          </p>
-        </div>
-      ) : visibleGroups.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
-          <div className="font-semibold">No hay sugeridos con estos filtros</div>
-          <p className="mt-1 text-sm text-muted">
-            Los productos sellados de las listas activas ya están en el catálogo, o el
-            cruce todavía no está listo.
+            Importá una lista o activá otro proveedor, estado o categoría.
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          <p className="text-sm text-muted">
-            {visibleGroups.length} producto{visibleGroups.length === 1 ? "" : "s"} comparado
-            {visibleGroups.length === 1 ? "" : "s"}
-            {data?.truncated ? " · se muestran las listas más recientes" : ""}
-            {data?.catalog_ready === false ? " · no pude cruzar con el catálogo" : ""}
-          </p>
-          {visibleGroups.map((group) => (
-            <article
-              key={group.key}
-              className="rounded-xl border border-border bg-surface p-4"
-            >
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-bold">{group.model}</h2>
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${BADGE[group.condition]}`}>
-                  {CONDITION_LABELS[group.condition]}
-                </span>
-                {data?.catalog_ready ? (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                      group.inCatalog
-                        ? "bg-success-soft text-success-dark"
-                        : "bg-primary-soft text-primary-dark"
-                    }`}
-                  >
-                    {group.inCatalog ? "En catálogo" : "Sugerido"}
-                  </span>
-                ) : null}
-                <span className="text-[12.5px] text-muted">
-                  {group.category}
-                  {group.ram ? ` · RAM ${group.ram}` : ""}
-                  {group.storage ? ` · ${group.storage}` : ""}
-                </span>
-                {!group.inCatalog && data?.catalog_ready && group.condition === "sellado" ? (
-                  <button
-                    type="button"
-                    disabled={draftBusy === group.normalizedKey}
-                    onClick={() => void createDraft(group.normalizedKey)}
-                    className="cursor-pointer rounded-lg border border-border bg-background px-3 py-1 text-[12.5px] font-semibold disabled:opacity-50"
-                  >
-                    {draftBusy === group.normalizedKey ? "Creando…" : "Agregar como borrador"}
-                  </button>
-                ) : null}
-                {draftLinks[group.normalizedKey] ? (
-                  <span className="text-[12.5px] font-semibold text-success-dark">
-                    Borrador creado ·{" "}
-                    <a
-                      href={`/admin/productos?editar=${draftLinks[group.normalizedKey]!.id}`}
-                      className="underline"
-                    >
-                      Editar
-                    </a>
-                  </span>
-                ) : group.inCatalog && group.matchedCatalogProductId ? (
-                  <a
-                    href={`/admin/productos?editar=${group.matchedCatalogProductId}`}
-                    className="text-[12.5px] font-semibold underline"
-                  >
-                    Editar en productos
-                  </a>
-                ) : null}
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] border-collapse text-left text-[13px]">
-                  <thead className="text-muted">
-                    <tr>
-                      <th className="px-2 py-1.5 font-bold">#</th>
-                      <th className="px-2 py-1.5 font-bold">Proveedor</th>
-                      <th className="px-2 py-1.5 font-bold">Fecha</th>
-                      <th className="px-2 py-1.5 font-bold">Detalle</th>
-                      <th className="px-2 py-1.5 font-bold">Costo USD</th>
-                      <th className="px-2 py-1.5 font-bold">Precio RAM USD</th>
-                      <th className="px-2 py-1.5 font-bold">Vs #2</th>
+        <div className="overflow-x-auto rounded-xl border border-border bg-surface">
+          <table className="w-full min-w-[980px] border-collapse text-left text-[13px]">
+            <thead className="bg-background text-[11px] tracking-wide text-muted uppercase">
+              <tr>
+                <th className="px-3 py-2.5 font-bold">Producto</th>
+                <th className="px-3 py-2.5 font-bold">Estado</th>
+                <th className="px-3 py-2.5 font-bold">Mejor proveedor</th>
+                <th className="px-3 py-2.5 font-bold">Mejor costo</th>
+                <th className="px-3 py-2.5 font-bold">Precio venta RAM</th>
+                <th className="px-3 py-2.5 font-bold">Ahorro vs 2do mejor</th>
+                <th className="px-3 py-2.5 font-bold">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleGroups.map((group) => {
+                const best = group.offers[0];
+                if (!best) return null;
+                const savings = runnerUpSavings(group.offers);
+                const openDetail = expanded === group.key;
+                const supplierLabel = `${savings.leaderNames.join(" / ")}${savings.kind === "tie" ? " (empate)" : ""}`;
+                const supplierNoun = group.supplierCount === 1 ? "proveedor" : "proveedores";
+                return (
+                  <Fragment key={group.key}>
+                    <tr className="border-t border-border align-top">
+                      <td className="px-3 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="font-bold text-foreground">{group.model}</div>
+                          {data?.catalog_ready ? (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                group.inCatalog
+                                  ? "bg-success-soft text-success-dark"
+                                  : "bg-primary-soft text-primary-dark"
+                              }`}
+                            >
+                              {group.inCatalog ? "En catálogo" : "Sugerido"}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-[12px] text-muted">
+                          {group.category} · {group.supplierCount} {supplierNoun}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3">
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${BADGE[group.condition]}`}>
+                          {CONDITION_LABELS[group.condition]}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="font-semibold">{supplierLabel}</div>
+                        <div className="text-[12px] text-muted">Lista {formatListDay(best.listDate)}</div>
+                      </td>
+                      <td className="px-3 py-3 font-bold whitespace-nowrap tabular-nums">
+                        {formatUsd(best.costUsd)}
+                      </td>
+                      <td className="px-3 py-3 font-bold whitespace-nowrap tabular-nums">
+                        {formatUsd(best.ramSalePriceUsd)}
+                      </td>
+                      <td className="px-3 py-3">
+                        {savings.kind === "savings" && savings.percent != null ? (
+                          <div>
+                            <div className="font-semibold whitespace-nowrap tabular-nums">
+                              {formatUsd(savings.amountUsd)}
+                            </div>
+                            <div className="text-[12px] text-muted">
+                              {formatPct(savings.percent)} vs {savings.runnerUpName}
+                            </div>
+                          </div>
+                        ) : savings.kind === "tie" ? (
+                          <span className="font-semibold">Empate</span>
+                        ) : (
+                          <span className="text-muted">Un solo proveedor</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void copyPrice(group)}
+                            className="cursor-pointer rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12.5px] font-semibold"
+                          >
+                            {copied === group.key ? "Copiado" : "Copiar precio"}
+                          </button>
+                          <button
+                            type="button"
+                            aria-expanded={openDetail}
+                            onClick={() => setExpanded(openDetail ? null : group.key)}
+                            className="cursor-pointer rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12.5px] font-semibold"
+                          >
+                            Detalle ({group.offers.length})
+                          </button>
+                          {!group.inCatalog && data?.catalog_ready && group.condition === "sellado" ? (
+                            <button
+                              type="button"
+                              disabled={draftBusy === group.normalizedKey}
+                              onClick={() => void createDraft(group.normalizedKey)}
+                              className="cursor-pointer rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12.5px] font-semibold disabled:opacity-50"
+                            >
+                              {draftBusy === group.normalizedKey ? "Creando…" : "Agregar como borrador"}
+                            </button>
+                          ) : null}
+                          {draftLinks[group.normalizedKey] ? (
+                            <a
+                              href={`/admin/productos?editar=${draftLinks[group.normalizedKey]!.id}`}
+                              className="self-center text-[12.5px] font-semibold text-success-dark underline"
+                            >
+                              Borrador creado
+                            </a>
+                          ) : group.inCatalog && group.matchedCatalogProductId ? (
+                            <a
+                              href={`/admin/productos?editar=${group.matchedCatalogProductId}`}
+                              className="self-center text-[12.5px] font-semibold underline"
+                            >
+                              Editar
+                            </a>
+                          ) : null}
+                        </div>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {group.offers.map((offer) => (
-                      <tr key={`${offer.listId ?? offer.supplierKey}-${offer.rank}`} className="border-t border-border-soft">
-                        <td className="px-2 py-2 font-bold text-primary-dark">#{offer.rank}</td>
-                        <td className="px-2 py-2 font-semibold">{offer.supplierName}</td>
-                        <td className="px-2 py-2 whitespace-nowrap">{formatDate(offer.listDate)}</td>
-                        <td className="px-2 py-2 text-muted">{offer.color || "—"}</td>
-                        <td className="px-2 py-2 whitespace-nowrap tabular-nums">{formatUsd(offer.costUsd)}</td>
-                        <td className="px-2 py-2 whitespace-nowrap font-semibold tabular-nums">
-                          {formatUsd(offer.ramSalePriceUsd)}
-                        </td>
-                        <td className="px-2 py-2 whitespace-nowrap text-muted">
-                          {offer.rank === 1 && offer.spreadVsSecond != null
-                            ? `${formatUsd(offer.spreadVsSecond)} menos`
-                            : offer.rank === 1
-                              ? "Único"
-                              : "—"}
+                    {openDetail && (
+                      <tr className="border-t border-border-soft bg-background">
+                        <td colSpan={7} className="px-3 py-3">
+                          <div className="overflow-x-auto">
+                            <table className="w-full min-w-[760px] border-collapse text-left text-[12.5px]">
+                              <thead className="text-muted">
+                                <tr>
+                                  <th className="px-2 py-1.5 font-bold">#</th>
+                                  <th className="px-2 py-1.5 font-bold">Proveedor</th>
+                                  <th className="px-2 py-1.5 font-bold">Fecha</th>
+                                  <th className="px-2 py-1.5 font-bold">Costo USD</th>
+                                  <th className="px-2 py-1.5 font-bold">Precio RAM USD</th>
+                                  <th className="px-2 py-1.5 font-bold">Diferencia vs #1</th>
+                                  <th className="px-2 py-1.5 font-bold">Notas</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {group.offers.map((offer) => (
+                                  <tr
+                                    key={`${offer.listId ?? offer.supplierKey}-${offer.rank}`}
+                                    className="border-t border-border-soft"
+                                  >
+                                    <td className="px-2 py-2 font-bold text-primary-dark">#{offer.rank}</td>
+                                    <td className="px-2 py-2 font-semibold">{offer.supplierName}</td>
+                                    <td className="px-2 py-2 whitespace-nowrap">{formatDate(offer.listDate)}</td>
+                                    <td className="px-2 py-2 whitespace-nowrap tabular-nums">{formatUsd(offer.costUsd)}</td>
+                                    <td className="px-2 py-2 whitespace-nowrap tabular-nums">{formatUsd(offer.ramSalePriceUsd)}</td>
+                                    <td className="px-2 py-2 whitespace-nowrap">
+                                      {diffVsBest(offer.costUsd, best.costUsd)}
+                                    </td>
+                                    <td className="px-2 py-2 text-muted">
+                                      {offer.color ? <div>Color: {offer.color}</div> : null}
+                                      <div className="break-words">{offer.rawLine || "—"}</div>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {group.supplierCount > group.offers.length && (
-                <p className="mt-2 text-[12.5px] text-muted">
-                  y {group.supplierCount - group.offers.length} proveedor
-                  {group.supplierCount - group.offers.length === 1 ? "" : "es"} más
-                </p>
-              )}
-            </article>
-          ))}
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -834,8 +979,8 @@ function CatalogSyncModal({
       }}
     >
       <p className="text-sm text-muted">
-        {preview.summary} El precio de venta es (costo / 0.87) + 30, redondeado de 5 en
-        5. Si el stock está en 0, pasa a 1. No se elimina nada.
+        {preview.summary} El precio de venta es (costo / 0.87) + 30, redondeado de 5 en 5.
+        Si el stock está en 0, pasa a 1.
       </p>
       {changes.length === 0 ? (
         <p className="mt-4 rounded-lg bg-primary-softer px-3 py-3 text-sm font-semibold">
@@ -894,9 +1039,6 @@ function CatalogSyncModal({
         </div>
       )}
       {error ? <p className="mt-3 text-sm font-semibold text-sale">{error}</p> : null}
-      {preview.warning ? (
-        <p className="mt-3 text-sm font-semibold text-warning">{preview.warning}</p>
-      ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="submit"
@@ -915,6 +1057,44 @@ function CatalogSyncModal({
         </button>
       </div>
     </AdminFormModal>
+  );
+}
+
+function Switch({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  hint?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex cursor-pointer items-center gap-3 text-left"
+    >
+      <span
+        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+          checked ? "bg-primary" : "bg-muted-soft"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform ${
+            checked ? "translate-x-5" : "translate-x-0.5"
+          }`}
+        />
+      </span>
+      <span>
+        <span className="block text-sm font-semibold text-foreground">{label}</span>
+        {hint ? <span className="block text-[12px] text-muted">{hint}</span> : null}
+      </span>
+    </button>
   );
 }
 
