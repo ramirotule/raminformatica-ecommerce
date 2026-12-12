@@ -4,6 +4,61 @@ import type {
   SupplierOffer,
 } from "./types";
 
+export type RunnerUpSavings = {
+  kind: "only" | "tie" | "savings";
+  amountUsd: number;
+  /** Un decimal. Base: precio del siguiente proveedor más caro. */
+  percent: number | null;
+  runnerUpName: string | null;
+  leaderNames: string[];
+};
+
+export function runnerUpSavings(
+  offers: { costUsd: number; supplierName: string }[],
+): RunnerUpSavings {
+  const first = offers[0];
+  if (!first) {
+    return {
+      kind: "only",
+      amountUsd: 0,
+      percent: null,
+      runnerUpName: null,
+      leaderNames: [],
+    };
+  }
+  const leaderNames = offers
+    .filter((offer) => offer.costUsd === first.costUsd)
+    .map((offer) => offer.supplierName);
+  const runner = offers.find((offer) => offer.costUsd > first.costUsd);
+  if (!runner) {
+    return {
+      kind: offers.length === 1 ? "only" : "tie",
+      amountUsd: 0,
+      percent: null,
+      runnerUpName: null,
+      leaderNames,
+    };
+  }
+  if (leaderNames.length > 1) {
+    return {
+      kind: "tie",
+      amountUsd: 0,
+      percent: null,
+      runnerUpName: runner.supplierName,
+      leaderNames,
+    };
+  }
+  const amountUsd = Math.round((runner.costUsd - first.costUsd) * 100) / 100;
+  const percent = Math.round((amountUsd / runner.costUsd) * 1000) / 10;
+  return {
+    kind: "savings",
+    amountUsd,
+    percent,
+    runnerUpName: runner.supplierName,
+    leaderNames,
+  };
+}
+
 function cheapestBySupplier(offers: SupplierOffer[]): SupplierOffer[] {
   const best = new Map<string, SupplierOffer>();
   for (const offer of offers) {
@@ -16,10 +71,10 @@ function cheapestBySupplier(offers: SupplierOffer[]): SupplierOffer[] {
   });
 }
 
-/** Agrupa por producto normalizado + condición y rankea los 3 proveedores más baratos. */
+/** Agrupa por producto normalizado + condición y rankea todos los proveedores, del más barato al más caro. */
 export function groupSupplierOffers(
   offers: SupplierOffer[],
-  limit = 3,
+  limit = Number.POSITIVE_INFINITY,
 ): ComparisonGroup[] {
   const buckets = new Map<string, SupplierOffer[]>();
   for (const offer of offers) {
@@ -40,7 +95,9 @@ export function groupSupplierOffers(
       ...offer,
       rank: index + 1,
       spreadVsSecond:
-        index === 0 && second ? Math.round((second.costUsd - offer.costUsd) * 100) / 100 : null,
+        index === 0 && second && second.costUsd > offer.costUsd
+          ? Math.round((second.costUsd - offer.costUsd) * 100) / 100
+          : null,
     }));
     groups.push({
       key,
