@@ -278,6 +278,7 @@ export async function POST(request: Request) {
   }
 
   let listId = existing.data?.id as string | undefined;
+  // Misma (supplier_key, list_date): se actualiza la lista y se reemplazan sus ítems.
   if (listId) {
     const updated = await db
       .from("supplier_lists")

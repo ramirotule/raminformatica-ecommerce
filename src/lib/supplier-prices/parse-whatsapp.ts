@@ -1,5 +1,6 @@
+import { canonicalizeProduct, extractMemory } from "./canonicalize";
 import { ramSalePriceUsd } from "./pricing";
-import { foldKey, stripAccents } from "./text";
+import { stripAccents } from "./text";
 import {
   type ItemCondition,
   type ParsedSupplierItem,
@@ -104,19 +105,16 @@ const STORAGE_SIZES = new Set([32, 64, 128, 256, 512, 1024, 2048]);
 const NOISE =
   /^(?:hola|buenos?\s+dias|buenas(?:\s+tardes|\s+noches)?|consulta(?:r|\s+stock)?|precios?\s+en\s+usd|precios?\s+sujetos?|sujetos?\s+a\s+cambio|envios?\b|solo\s+venta|lista\s+actualizada|whatsapp|https?:|www\.|\+?\d[\d\s\-()]{7,}|gracias|saludos|disponibilidad|consultar)\b/i;
 
-const CURRENCY_RE =
-  /(?:u\$s|us\$|u\$d|usd)\s*\$?\s*(\d{1,3}(?:[.,]\d{3})+|\d{1,7}(?:[.,]\d{1,2})?)|\$\s*(\d{1,3}(?:[.,]\d{3})+|\d{1,7}(?:[.,]\d{1,2})?)|(\d{1,3}(?:[.,]\d{3})+|\d{1,7}(?:[.,]\d{1,2})?)\s*(?:usd|u\$s|us\$|u\$d)\b/gi;
+const CURRENCY_PREFIX =
+  /(?<![A-Za-z])(?:USD\$?|US\$|U\$S|U\$D|U\$|US|\$)\s?(\d{1,3}(?:[.,]\d{3})+|\d+)/gi;
+
+const CURRENCY_SUFFIX =
+  /(?<![\d.])(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:USD|U\$S|US\$|U\$D)\b/gi;
 
 const FULL_PRODUCT =
-  /\b(?:iphones?|ipads?|macbooks?|airpods?|samsung|galaxy|xiaomi|redmi|poco|motorola|moto|playstation|ps[45]|xbox|nintendo|sauvage|perfume|airtags?|watch|[sa]\d{2})\b/i;
+  /\b(?:iphones?|ipads?|macbooks?|mac\s*mini|airpods?|apple\s*watch|samsung|galaxy|xiaomi|redmi|poco|motorola|moto|playstation|ps[45]|xbox|nintendo|switch|quest|sauvage|perfume|airtags?|jbl|dji|insta360|ray-?ban|pencil|ledger|dualsense|gta|watch|[sa]\d{2})\b/i;
 
 type PriceHit = { value: number; start: number; end: number };
-
-type MemoryHit = {
-  storage: string | null;
-  ram: string | null;
-  text: string;
-};
 
 function plain(value: string): string {
   return stripAccents(value)
@@ -165,16 +163,33 @@ export function parseMoneyToken(raw: string): number | null {
   return Math.round(value * 100) / 100;
 }
 
-function extractCurrencyPrice(line: string): PriceHit | null {
-  const re = new RegExp(CURRENCY_RE.source, "gi");
-  let best: PriceHit | null = null;
-  for (const match of line.matchAll(re)) {
-    const token = match[1] || match[2] || match[3] || "";
+/**
+ * Precio por cantidad (`x3 us142`) no pisa el precio unitario.
+ * La `x` va en minúscula, como en las listas: no debe comerse un modelo `X4`.
+ */
+export function stripBulkTier(text: string): string {
+  return text.replace(/\s+x\d+\b.*/g, "");
+}
+
+function collectPrices(line: string, re: RegExp, tokenIndex: number): PriceHit[] {
+  const hits: PriceHit[] = [];
+  for (const match of line.matchAll(new RegExp(re.source, "gi"))) {
+    const token = match[tokenIndex] ?? "";
     const value = parseMoneyToken(token);
     if (value == null || match.index == null) continue;
-    best = { value, start: match.index, end: match.index + match[0].length };
+    hits.push({ value, start: match.index, end: match.index + match[0].length });
   }
-  return best;
+  return hits;
+}
+
+function extractCurrencyPrice(line: string): PriceHit | null {
+  const hits = [
+    ...collectPrices(line, CURRENCY_PREFIX, 1),
+    ...collectPrices(line, CURRENCY_SUFFIX, 1),
+  ];
+  if (hits.length === 0) return null;
+  hits.sort((a, b) => a.start - b.start || a.end - b.end);
+  return hits[hits.length - 1] ?? null;
 }
 
 function extractBarePrice(line: string, memoryAlready: boolean): PriceHit | null {
@@ -188,87 +203,49 @@ function extractBarePrice(line: string, memoryAlready: boolean): PriceHit | null
   return { value, start, end: start + digits.length };
 }
 
-function formatCapacity(amount: string, unit: string): string {
-  const n = amount.replace(",", ".");
-  const normalized = /tb/i.test(unit)
-    ? `${n.replace(/\.0$/, "")}TB`
-    : `${Math.round(Number(n))}GB`;
-  return normalized;
-}
-
-function extractMemory(text: string): MemoryHit {
-  let storage: string | null = null;
-  let ram: string | null = null;
-  let next = text;
-
-  const combo =
-    /\b(\d{1,2})\s*(?:gb|tb)?\s*\/\s*(\d{2,4})\s*(gb|tb)?\b/i.exec(next);
-  if (combo) {
-    const left = Number(combo[1]);
-    const right = Number(combo[2]);
-    const unit = combo[3] ?? "gb";
-    const looksLikeDate = left <= 31 && right <= 31 && !combo[3];
-    if (!looksLikeDate && left <= 24 && right >= 32) {
-      ram = `${left}GB`;
-      storage = formatCapacity(String(right), unit);
-      next = next.replace(combo[0], " ");
-    }
-  }
-
-  const singles = [
-    ...next.matchAll(/\b(\d+(?:[.,]\d+)?)\s*(gb|tb)\b/gi),
-  ];
-  if (singles.length > 0) {
-    const parsed = singles.map((match) => ({
-      raw: match[0],
-      label: formatCapacity(match[1] ?? "", match[2] ?? "gb"),
-      gb:
-        /tb/i.test(match[2] ?? "")
-          ? Number((match[1] ?? "0").replace(",", ".")) * 1024
-          : Number((match[1] ?? "0").replace(",", ".")),
-    }));
-    if (!storage) {
-      const storages = parsed.filter((item) => item.gb >= 32);
-      const rams = parsed.filter((item) => item.gb > 0 && item.gb <= 24);
-      if (storages.length > 0) {
-        storage = storages[storages.length - 1]!.label;
-      }
-      if (!ram && rams.length > 0) ram = rams[0]!.label;
-      if (!storage && parsed.length === 1 && parsed[0]!.gb > 24) {
-        storage = parsed[0]!.label;
-      }
-    }
-    for (const match of singles) next = next.replace(match[0], " ");
-  }
-
-  if (!storage) {
-    const implied = [...next.matchAll(/\b(32|64|128|256|512|1024|2048)\b/g)];
-    const last = implied[implied.length - 1];
-    if (last) {
-      storage = `${last[1]}GB`;
-      next = next.replace(last[0], " ");
-    }
-  }
-
-  return {
-    storage,
-    ram,
-    text: next.replace(/\s+/g, " ").trim(),
-  };
-}
-
 function hasMemoryToken(text: string): boolean {
   const memory = extractMemory(text);
   return Boolean(memory.storage || memory.ram);
 }
 
-export function detectConditions(text: string): ItemCondition[] {
-  const folded = stripAccents(text);
-  const found: ItemCondition[] = [];
-  for (const rule of CONDITION_RULES) {
-    if (rule.re.test(folded)) found.push(rule.id);
+/**
+ * Condición en este orden: réplica, open box, tester/usado
+ * (batería `NN%` o BLOQUEADO), CPO, activado/resellado, sellado.
+ */
+export function classifyCondition(input: {
+  line: string;
+  section?: string;
+  notes?: string;
+}): ItemCondition {
+  const line = stripAccents(`${input.line} ${input.notes ?? ""}`);
+  const section = stripAccents(input.section ?? "");
+  const all = `${line} ${section}`;
+  if (/\breplicas?\b/i.test(all)) return "replica";
+  if (
+    /\b(?:open\s*box|openbox|caja\s+abierta|sin\s+sellar|no\s+sellado|unsealed)\b/i.test(
+      line,
+    )
+  ) {
+    return "open_box";
   }
-  return [...new Set(found)];
+  if (/\btesters?\b/i.test(all)) return "tester";
+  if (
+    /\b(?:usados?|semi[-\s]?nuevos?|used)\b/i.test(line) ||
+    /\bbloqueados?\b/i.test(line) ||
+    /\b\d{2}%/.test(line)
+  ) {
+    return "usado";
+  }
+  if (/\b(?:usados?|semi[-\s]?nuevos?|used)\b/i.test(section)) return "usado";
+  if (/\bcpo\b/i.test(all)) return "cpo";
+  if (/\bactivad[oa]s?\b/i.test(line)) return "activado";
+  if (/\bresellad/i.test(line)) return "resellado";
+  return "sellado";
+}
+
+export function detectConditions(text: string): ItemCondition[] {
+  const condition = classifyCondition({ line: text });
+  return condition === "sellado" ? [] : [condition];
 }
 
 function stripConditions(text: string): string {
@@ -351,67 +328,10 @@ function isSectionLine(raw: string, text: string): boolean {
   return false;
 }
 
-function ensureBrand(model: string, category: string): string {
-  const folded = stripAccents(model).toLowerCase();
-  if (category === "Apple") {
-    if (/\bwatch\b/.test(folded) && !/\bapple\b/.test(folded)) {
-      return `Apple ${model}`;
-    }
-    if (
-      !/\b(?:iphone|ipad|macbook|airpods|apple|airtag|watch)\b/.test(folded) &&
-      /^(?:\d{1,2}\b|pro\b|se\b|max\b)/.test(folded)
-    ) {
-      return `iPhone ${model}`;
-    }
-  }
-  if (category === "Samsung" && !/\bsamsung\b/.test(folded)) {
-    return `Samsung ${model}`;
-  }
-  if (
-    category === "Xiaomi" &&
-    !/\b(?:xiaomi|redmi|poco)\b/.test(folded)
-  ) {
-    return `Xiaomi ${model}`;
-  }
-  if (category === "Motorola" && !/\b(?:motorola|moto)\b/.test(folded)) {
-    return `Motorola ${model}`;
-  }
-  return model;
-}
-
-function cleanModel(text: string): string {
-  return text
-    .replace(/[.\u2026·]{2,}/g, " ")
-    .replace(/[|]/g, " ")
-    .replace(/\(\s*\)/g, " ")
-    .replace(/^[\s\-–—:./]+|[\s\-–—:./]+$/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-export function offerIdentity(
-  model: string,
-  storage: string | null,
-  ram: string | null,
-): string {
-  return [foldKey(model), (storage ?? "").toLowerCase(), (ram ?? "").toLowerCase()].join(
-    "|",
-  );
-}
-
-function resolveCategory(sectionCategories: string[], model: string): string {
-  if (sectionCategories.length === 1) return sectionCategories[0]!;
-  const fromModel = categoriesIn(model);
-  if (fromModel.length > 0) return fromModel[0]!;
-  return "Otros";
-}
-
 export function buildSupplierItem(input: {
   text: string;
   costUsd?: number | null;
   section?: string;
-  sectionCondition?: ItemCondition | null;
-  sectionCategories?: string[];
   condition?: ItemCondition | null;
   category?: string | null;
   storage?: string | null;
@@ -421,16 +341,16 @@ export function buildSupplierItem(input: {
   rawLine?: string;
 }): ParsedSupplierItem | null {
   const section = input.section?.trim() ?? "";
-  const priced = extractCurrencyPrice(input.text) ?? null;
-  let working = input.text;
+  const source = stripBulkTier(input.text);
+  const priced = extractCurrencyPrice(source);
+  let working = source;
   let cost = input.costUsd ?? null;
-  if (priced && cost == null) {
-    cost = priced.value;
+  if (priced) {
+    if (cost == null) cost = priced.value;
     working = `${working.slice(0, priced.start)} ${working.slice(priced.end)}`;
   }
-  const memory = extractMemory(working);
-  working = memory.text;
   if (cost == null) {
+    const memory = extractMemory(working);
     const bare = extractBarePrice(working, Boolean(memory.storage || memory.ram));
     if (bare) {
       cost = bare.value;
@@ -439,54 +359,27 @@ export function buildSupplierItem(input: {
   }
   if (cost == null || cost <= 0) return null;
 
-  const lineConditions = detectConditions(working);
   const condition =
     input.condition && isItemCondition(input.condition)
       ? input.condition
-      : (lineConditions[0] ?? input.sectionCondition ?? "sellado");
-  working = stripConditions(working);
+      : classifyCondition({ line: source, section });
+  const canonical = canonicalizeProduct(working, section);
+  if (!canonical) return null;
 
-  const colored = input.color
-    ? { color: input.color, text: working }
-    : extractColor(working);
-  working = colored.text;
-
-  let model = cleanModel(working);
-  const storage = input.storage ?? memory.storage;
-  const ram = input.ram ?? memory.ram;
-  const category =
-    input.category?.trim() ||
-    resolveCategory(input.sectionCategories ?? [], model);
-  model = ensureBrand(model, category);
-  model = cleanModel(model);
-  if (storage && !foldKey(model).includes(foldKey(storage))) {
-    model = `${model} ${storage}`.trim();
-  }
-  if (!model || !/[a-z]/i.test(model)) return null;
-
-  const modelForKey = storage
-    ? model.replace(new RegExp(`\\b${storage}\\b`, "i"), " ")
-    : model;
   return {
-    model: model.replace(/\s+/g, " ").trim(),
-    normalizedKey: offerIdentity(cleanModel(modelForKey), storage, ram),
+    model: canonical.model,
+    normalizedKey: canonical.normalizedKey,
     condition,
-    category,
-    storage,
-    ram,
-    color: colored.color,
+    category: input.category?.trim() || canonical.category,
+    storage: input.storage ?? canonical.storage,
+    ram: input.ram ?? canonical.ram,
+    color: input.color?.trim() || canonical.color,
     costUsd: cost,
     ramSalePriceUsd: ramSalePriceUsd(cost),
     sku: input.sku?.trim() || null,
     section,
     rawLine: input.rawLine ?? input.text.trim(),
   };
-}
-
-function sectionCondition(text: string): ItemCondition | null {
-  const found = detectConditions(text);
-  if (found.length === 1) return found[0]!;
-  return null;
 }
 
 function isProductish(text: string): boolean {
@@ -504,31 +397,26 @@ export function parseWhatsAppPriceList(text: string): ParsedSupplierItem[] {
   const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
   const items: ParsedSupplierItem[] = [];
   let section = "";
-  let sectionCategories: string[] = [];
-  let inheritedCondition: ItemCondition | null = null;
   let parent = "";
 
   const emit = (chunk: string, rawLine: string) => {
     const item = buildSupplierItem({
       text: chunk,
       section,
-      sectionCondition: inheritedCondition,
-      sectionCategories,
       rawLine,
     });
     if (item) items.push(item);
   };
 
   for (const rawLine of lines) {
-    const cleaned = cleanIncomingLine(rawLine);
+    const cleanedFull = cleanIncomingLine(rawLine);
+    const cleaned = cleanIncomingLine(stripBulkTier(rawLine));
     const text = plain(cleaned);
     if (!text) continue;
     if (isNoise(text) && !extractCurrencyPrice(text)) continue;
 
     if (isSectionLine(cleaned, text)) {
       section = text.replace(/^\*+|\*+$/g, "").trim();
-      sectionCategories = categoriesIn(section);
-      inheritedCondition = sectionCondition(section);
       parent = "";
       continue;
     }
@@ -544,12 +432,12 @@ export function parseWhatsAppPriceList(text: string): ParsedSupplierItem[] {
     }
 
     if (full || !parent) {
-      emit(text, cleaned);
+      emit(text, cleanedFull);
       parent = "";
       continue;
     }
 
-    emit(`${parent} ${text}`, cleaned);
+    emit(`${parent} ${text}`, cleanedFull);
     const priceHit = extractCurrencyPrice(text) ?? extractBarePrice(text, hasMemoryToken(text));
     const remainder = priceHit
       ? `${text.slice(0, priceHit.start)} ${text.slice(priceHit.end)}`
