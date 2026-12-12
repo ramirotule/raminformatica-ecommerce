@@ -391,6 +391,7 @@ export default function AdminProductosPage() {
   const [coverSearchQuery, setCoverSearchQuery] = useState("");
   const [coverPreview, setCoverPreview] = useState<CoverImageCandidate | null>(null);
   const coverSearchReqRef = useRef(0);
+  const draftEditRef = useRef<number | null>(null);
 
   const missingImages = useMemo(
     () => products.filter((p) => !p.imageUrl).map((p) => p.id),
@@ -706,6 +707,20 @@ export default function AdminProductosPage() {
     });
     setPanel("form");
   };
+
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("editar");
+    const id = Number(raw);
+    if (!raw || !Number.isFinite(id) || id <= 0) return;
+    if (draftEditRef.current === id) return;
+    const product = products.find((item) => item.id === id);
+    if (!product) return;
+    draftEditRef.current = id;
+    // El id a editar llega por la URL (?editar=), no por estado de React.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    openEdit(product);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openEdit cambia de identidad en cada render
+  }, [products]);
 
   const openBulk = () => {
     setEditing(null);

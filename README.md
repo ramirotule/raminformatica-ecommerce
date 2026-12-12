@@ -53,6 +53,21 @@ curl -X POST "$NEXT_PUBLIC_SITE_URL/api/admin/supplier-prices/ingest" \
 
 `sync_catalog: true` actualiza costo, precio RAM y stock solo de productos **sellados** que coinciden por modelo normalizado. Con `dry_run: true` no escribe. No borra productos ni pisa ítems sin match. `match_conditions` puede ampliar las condiciones, por defecto `["sellado"]`.
 
+Sincronizar el catálogo con el sellado más barato de las listas activas (sin pegar una lista nueva):
+
+```bash
+curl -X POST "$NEXT_PUBLIC_SITE_URL/api/admin/supplier-prices/sync-catalog" \
+  -H "Authorization: Bearer $SUPPLIER_INGEST_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"dry_run":true,"only_active_lists":true}'
+```
+
+Si `dry_run` se omite, la respuesta es solo la vista previa. `dry_run: false` escribe costo, precio y stock en `ram_products` y deja el registro en `supplier_sync_log`. En el admin, **Sincronizar precios del catálogo** muestra esa vista previa y pide confirmación.
+
+`POST /api/admin/supplier-prices/create-draft` con `{ "normalized_key": "..." }` crea un producto **inactivo** (`active: false`, stock 0, sin foto ni descripción) a partir del sellado más barato. No se publica en la vidriera hasta que alguien lo active en Productos.
+
+El parser deja la RAM como `24GB RAM` y no mezcla generaciones (`Gen 2` y `Gen 3` quedan en claves distintas, incluido Ray-Ban Meta con armazón). Hay que reimportar una lista vieja para separar generaciones que ya se guardaron juntas.
+
 ## Scripts
 
 - `npm run dev` — desarrollo

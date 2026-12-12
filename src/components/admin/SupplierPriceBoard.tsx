@@ -66,10 +66,47 @@ type ItemRow = {
   active: boolean;
 };
 
+type CatalogMatch = {
+  inCatalog: boolean;
+  matchedCatalogProductId: number | null;
+  matchedCatalogProductName: string | null;
+};
+
 type Payload = {
   lists: ListRow[];
   items: ItemRow[];
   truncated?: boolean;
+  catalog_ready?: boolean;
+  catalog_matches?: Record<string, CatalogMatch>;
+};
+
+type SyncRow = {
+  product_id: number;
+  catalog_name: string;
+  canonical_product: string;
+  supplier_name: string;
+  list_date: string;
+  previous_cost_usd: number | null;
+  next_cost_usd: number;
+  previous_price_usd: number;
+  next_price_usd: number;
+  price_delta_usd: number;
+  previous_stock: number;
+  next_stock: number;
+  changed: boolean;
+};
+
+type SyncResult = {
+  ok?: boolean;
+  error?: string;
+  warning?: string;
+  dry_run?: boolean;
+  matched?: number;
+  would_update?: number;
+  updated?: number;
+  skipped?: number;
+  summary?: string;
+  preview?: SyncRow[];
 };
 
 type SyncPreview = {
@@ -168,6 +205,17 @@ export function SupplierPriceBoard() {
   );
   const [category, setCategory] = useState("");
   const [open, setOpen] = useState(false);
+  const [catalogView, setCatalogView] = useState<"all" | "suggested">("all");
+  const [sortMode, setSortMode] = useState<"name" | "suppliers" | "savings">("name");
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncPreview, setSyncPreview] = useState<SyncResult | null>(null);
+  const [syncBusy, setSyncBusy] = useState<"preview" | "apply" | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [draftBusy, setDraftBusy] = useState<string | null>(null);
+  const [draftLinks, setDraftLinks] = useState<
+    Record<string, { id: number; name: string }>
+  >({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -273,6 +321,147 @@ export function SupplierPriceBoard() {
     return groupSupplierOffers(offers);
   }, [data, enabled, conditions, category, query]);
 
+  const visibleGroups = useMemo(() => {
+    const matches = data?.catalog_matches ?? {};
+    const annotated = groups.map((group) => {
+      const hit = matches[group.normalizedKey];
+      const draft = draftLinks[group.normalizedKey];
+      const inCatalog = Boolean(hit?.inCatalog || draft);
+      return {
+        ...group,
+        inCatalog,
+        matchedCatalogProductId: draft?.id ?? hit?.matchedCatalogProductId ?? null,
+        matchedCatalogProductName:
+          draft?.name ?? hit?.matchedCatalogProductName ?? null,
+      };
+    });
+    const filtered =
+      catalogView === "suggested"
+        ? data?.catalog_ready
+          ? annotated.filter((group) => !group.inCatalog)
+          : []
+        : annotated;
+    const sorted = [...filtered];
+    if (sortMode === "suppliers") {
+      sorted.sort(
+        (a, b) =>
+          b.supplierCount - a.supplierCount ||
+          (b.offers[0]?.spreadVsSecond ?? 0) - (a.offers[0]?.spreadVsSecond ?? 0) ||
+          a.model.localeCompare(b.model, "es"),
+      );
+    } else if (sortMode === "savings") {
+      sorted.sort(
+        (a, b) =>
+          (b.offers[0]?.spreadVsSecond ?? -1) - (a.offers[0]?.spreadVsSecond ?? -1) ||
+          b.supplierCount - a.supplierCount ||
+          a.model.localeCompare(b.model, "es"),
+      );
+    }
+    return sorted;
+  }, [groups, data, catalogView, sortMode, draftLinks]);
+
+  const suggestedCount = useMemo(() => {
+    if (!data?.catalog_ready) return 0;
+    const matches = data.catalog_matches ?? {};
+    const seen = new Set<string>();
+    let count = 0;
+    for (const item of data.items) {
+      if (item.condition !== "sellado" || !enabled.has(item.list_id)) continue;
+      if (seen.has(item.normalized_key)) continue;
+      seen.add(item.normalized_key);
+      if (!matches[item.normalized_key]?.inCatalog && !draftLinks[item.normalized_key]) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [data, enabled, draftLinks]);
+
+  const runCatalogSync = async (dryRun: boolean) => {
+    setSyncBusy(dryRun ? "preview" : "apply");
+    setSyncError(null);
+    try {
+      const res = await fetch("/api/admin/supplier-prices/sync-catalog", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dry_run: dryRun, only_active_lists: true }),
+      });
+      const body = (await res.json()) as SyncResult;
+      if (!res.ok) {
+        setSyncError(body.error ?? "No se pudo sincronizar el catálogo");
+        if (body.preview) {
+          setSyncPreview(body);
+          setSyncOpen(true);
+        }
+        return;
+      }
+      if (dryRun) {
+        setSyncPreview(body);
+        setSyncOpen(true);
+        return;
+      }
+      setSyncNotice(
+        body.warning ?? body.summary ?? `Se actualizaron ${body.updated ?? 0} productos.`,
+      );
+      setSyncOpen(false);
+      setSyncPreview(null);
+    } catch {
+      setSyncError("No se pudo sincronizar el catálogo");
+    } finally {
+      setSyncBusy(null);
+    }
+  };
+
+  const createDraft = async (normalizedKey: string) => {
+    setDraftBusy(normalizedKey);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/supplier-prices/create-draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ normalized_key: normalizedKey }),
+      });
+      const body = (await res.json()) as {
+        error?: string;
+        product_id?: number;
+        name?: string;
+        inCatalog?: boolean;
+        matchedCatalogProductId?: number | null;
+        matchedCatalogProductName?: string | null;
+      };
+      if (res.status === 409 && body.inCatalog) {
+        setData((current) =>
+          current
+            ? {
+                ...current,
+                catalog_matches: {
+                  ...current.catalog_matches,
+                  [normalizedKey]: {
+                    inCatalog: true,
+                    matchedCatalogProductId: body.matchedCatalogProductId ?? null,
+                    matchedCatalogProductName: body.matchedCatalogProductName ?? null,
+                  },
+                },
+              }
+            : current,
+        );
+        setError(body.error ?? "Ese producto ya está en el catálogo.");
+        return;
+      }
+      if (!res.ok || !body.product_id || !body.name) {
+        setError(body.error ?? "No se pudo crear el borrador");
+        return;
+      }
+      setDraftLinks((prev) => ({
+        ...prev,
+        [normalizedKey]: { id: body.product_id!, name: body.name! },
+      }));
+    } catch {
+      setError("No se pudo crear el borrador");
+    } finally {
+      setDraftBusy(null);
+    }
+  };
+
   const toggleCondition = (condition: ItemCondition) => {
     setConditions((prev) => {
       const next = new Set(prev);
@@ -301,6 +490,33 @@ export function SupplierPriceBoard() {
           Importar lista
         </button>
       </div>
+
+      <section className="mb-4 rounded-xl border border-border bg-surface p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-bold">Actualizar precios del catálogo</h2>
+            <p className="mt-1 max-w-2xl text-[13px] text-muted">
+              Toma el proveedor <strong>sellado</strong> más barato de las listas activas
+              y actualiza costo, precio RAM y stock de los productos que coinciden.
+              No crea ni borra productos, y no toca los que no matchean.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={syncBusy != null}
+            onClick={() => void runCatalogSync(true)}
+            className="cursor-pointer rounded-[9px] border border-primary bg-primary-soft px-4 py-2.5 text-sm font-bold text-primary-dark disabled:opacity-50"
+          >
+            {syncBusy === "preview" ? "Revisando…" : "Sincronizar precios del catálogo"}
+          </button>
+        </div>
+        {syncError && !syncOpen ? (
+          <p className="mt-3 text-sm font-semibold text-sale">{syncError}</p>
+        ) : null}
+        {syncNotice ? (
+          <p className="mt-3 text-sm font-semibold text-success-dark">{syncNotice}</p>
+        ) : null}
+      </section>
 
       {error && (
         <p className="mb-4 rounded-lg bg-danger-soft px-3 py-2 text-sm font-semibold text-sale">
@@ -342,6 +558,37 @@ export function SupplierPriceBoard() {
         >
           Todas
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (catalogView === "suggested") {
+              setCatalogView("all");
+              return;
+            }
+            setCatalogView("suggested");
+            setSortMode("suppliers");
+            setConditions(new Set(["sellado"]));
+          }}
+          className={`cursor-pointer rounded-full border px-3 py-1 text-[12.5px] font-semibold ${
+            catalogView === "suggested"
+              ? "border-transparent bg-primary-soft text-primary-dark"
+              : "border-border bg-surface text-muted"
+          }`}
+        >
+          Sugeridos (no están en catálogo){data?.catalog_ready ? ` · ${suggestedCount}` : ""}
+        </button>
+        <select
+          value={sortMode}
+          onChange={(event) =>
+            setSortMode(event.target.value as "name" | "suppliers" | "savings")
+          }
+          className="rounded-full border border-border bg-surface px-3 py-1 text-[12.5px] font-semibold text-foreground outline-none"
+          aria-label="Orden"
+        >
+          <option value="name">Orden: nombre</option>
+          <option value="suppliers">Orden: más proveedores</option>
+          <option value="savings">Orden: mayor ahorro</option>
+        </select>
         {ITEM_CONDITIONS.map((condition) => {
           const on = conditions.has(condition);
           return (
@@ -417,14 +664,23 @@ export function SupplierPriceBoard() {
             Importá una lista o activá otro proveedor, condición o categoría.
           </p>
         </div>
+      ) : visibleGroups.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+          <div className="font-semibold">No hay sugeridos con estos filtros</div>
+          <p className="mt-1 text-sm text-muted">
+            Los productos sellados de las listas activas ya están en el catálogo, o el
+            cruce todavía no está listo.
+          </p>
+        </div>
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-muted">
-            {groups.length} producto{groups.length === 1 ? "" : "s"} comparado
-            {groups.length === 1 ? "" : "s"}
+            {visibleGroups.length} producto{visibleGroups.length === 1 ? "" : "s"} comparado
+            {visibleGroups.length === 1 ? "" : "s"}
             {data?.truncated ? " · se muestran las listas más recientes" : ""}
+            {data?.catalog_ready === false ? " · no pude cruzar con el catálogo" : ""}
           </p>
-          {groups.map((group) => (
+          {visibleGroups.map((group) => (
             <article
               key={group.key}
               className="rounded-xl border border-border bg-surface p-4"
@@ -434,11 +690,50 @@ export function SupplierPriceBoard() {
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${BADGE[group.condition]}`}>
                   {CONDITION_LABELS[group.condition]}
                 </span>
+                {data?.catalog_ready ? (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                      group.inCatalog
+                        ? "bg-success-soft text-success-dark"
+                        : "bg-primary-soft text-primary-dark"
+                    }`}
+                  >
+                    {group.inCatalog ? "En catálogo" : "Sugerido"}
+                  </span>
+                ) : null}
                 <span className="text-[12.5px] text-muted">
                   {group.category}
                   {group.ram ? ` · RAM ${group.ram}` : ""}
                   {group.storage ? ` · ${group.storage}` : ""}
                 </span>
+                {!group.inCatalog && data?.catalog_ready && group.condition === "sellado" ? (
+                  <button
+                    type="button"
+                    disabled={draftBusy === group.normalizedKey}
+                    onClick={() => void createDraft(group.normalizedKey)}
+                    className="cursor-pointer rounded-lg border border-border bg-background px-3 py-1 text-[12.5px] font-semibold disabled:opacity-50"
+                  >
+                    {draftBusy === group.normalizedKey ? "Creando…" : "Agregar como borrador"}
+                  </button>
+                ) : null}
+                {draftLinks[group.normalizedKey] ? (
+                  <span className="text-[12.5px] font-semibold text-success-dark">
+                    Borrador creado ·{" "}
+                    <a
+                      href={`/admin/productos?editar=${draftLinks[group.normalizedKey]!.id}`}
+                      className="underline"
+                    >
+                      Editar
+                    </a>
+                  </span>
+                ) : group.inCatalog && group.matchedCatalogProductId ? (
+                  <a
+                    href={`/admin/productos?editar=${group.matchedCatalogProductId}`}
+                    className="text-[12.5px] font-semibold underline"
+                  >
+                    Editar en productos
+                  </a>
+                ) : null}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] border-collapse text-left text-[13px]">
@@ -496,7 +791,130 @@ export function SupplierPriceBoard() {
           }}
         />
       ) : null}
+      {syncOpen && syncPreview ? (
+        <CatalogSyncModal
+          preview={syncPreview}
+          busy={syncBusy === "apply"}
+          error={syncError}
+          onClose={() => {
+            if (syncBusy) return;
+            setSyncOpen(false);
+          }}
+          onApply={() => void runCatalogSync(false)}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function CatalogSyncModal({
+  preview,
+  busy,
+  error,
+  onClose,
+  onApply,
+}: {
+  preview: SyncResult;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onApply: () => void;
+}) {
+  const changes = (preview.preview ?? []).filter((row) => row.changed);
+  const count = preview.would_update ?? changes.length;
+  return (
+    <AdminFormModal
+      open
+      title="Actualizar precios del catálogo"
+      onClose={onClose}
+      maxWidth="5xl"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (count > 0) onApply();
+      }}
+    >
+      <p className="text-sm text-muted">
+        {preview.summary} El precio de venta es (costo / 0.87) + 30, redondeado de 5 en
+        5. Si el stock está en 0, pasa a 1. No se elimina nada.
+      </p>
+      {changes.length === 0 ? (
+        <p className="mt-4 rounded-lg bg-primary-softer px-3 py-3 text-sm font-semibold">
+          Los precios del catálogo ya coinciden con el sellado más barato.
+        </p>
+      ) : (
+        <div className="mt-4 max-h-[50vh] overflow-auto rounded-lg border border-border">
+          <table className="w-full min-w-[860px] border-collapse text-left text-[12.5px]">
+            <thead className="sticky top-0 bg-surface text-muted">
+              <tr>
+                <th className="px-2 py-2 font-bold">Catálogo</th>
+                <th className="px-2 py-2 font-bold">Canónico</th>
+                <th className="px-2 py-2 font-bold">Proveedor</th>
+                <th className="px-2 py-2 font-bold">Costo</th>
+                <th className="px-2 py-2 font-bold">Precio</th>
+                <th className="px-2 py-2 font-bold">Δ</th>
+                <th className="px-2 py-2 font-bold">Stock</th>
+              </tr>
+            </thead>
+            <tbody>
+              {changes.map((row) => {
+                const up = row.price_delta_usd > 0;
+                const down = row.price_delta_usd < 0;
+                return (
+                  <tr key={row.product_id} className="border-t border-border-soft">
+                    <td className="px-2 py-2 font-semibold">{row.catalog_name}</td>
+                    <td className="px-2 py-2">{row.canonical_product}</td>
+                    <td className="px-2 py-2 whitespace-nowrap">
+                      {row.supplier_name}
+                      <div className="text-[11px] text-muted">{formatDate(row.list_date)}</div>
+                    </td>
+                    <td className="px-2 py-2 whitespace-nowrap tabular-nums">
+                      {row.previous_cost_usd == null ? "—" : formatUsd(row.previous_cost_usd)}
+                      {" → "}
+                      {formatUsd(row.next_cost_usd)}
+                    </td>
+                    <td className="px-2 py-2 whitespace-nowrap tabular-nums">
+                      {formatUsd(row.previous_price_usd)} → {formatUsd(row.next_price_usd)}
+                    </td>
+                    <td
+                      className={`px-2 py-2 font-bold whitespace-nowrap tabular-nums ${
+                        up ? "text-sale" : down ? "text-success-dark" : "text-muted"
+                      }`}
+                    >
+                      {up ? "+" : down ? "−" : ""}
+                      {formatUsd(Math.abs(row.price_delta_usd))}
+                    </td>
+                    <td className="px-2 py-2 whitespace-nowrap tabular-nums">
+                      {row.previous_stock} → {row.next_stock}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {error ? <p className="mt-3 text-sm font-semibold text-sale">{error}</p> : null}
+      {preview.warning ? (
+        <p className="mt-3 text-sm font-semibold text-warning">{preview.warning}</p>
+      ) : null}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          type="submit"
+          disabled={busy || count === 0}
+          className="cursor-pointer rounded-lg border-none bg-primary px-4 py-2.5 text-sm font-bold !text-white disabled:opacity-50"
+        >
+          {busy ? "Aplicando…" : `Aplicar actualización (${count} productos)`}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          className="cursor-pointer rounded-lg border border-border bg-surface px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
+        >
+          Cancelar
+        </button>
+      </div>
+    </AdminFormModal>
   );
 }
 
