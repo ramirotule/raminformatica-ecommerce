@@ -443,7 +443,19 @@ a:hover {
 }
 
 .holiday-gift-spark {
-  animation: holiday-gift-spark 560ms ease-out forwards;
+  animation: holiday-gift-spark 900ms ease-out 800ms forwards;
+}
+
+.holiday-sleigh {
+  width: 160px;
+  height: auto;
+  filter: drop-shadow(0 12px 18px rgba(15, 23, 42, 0.34));
+}
+
+@media (min-width: 768px) {
+  .holiday-sleigh {
+    width: 220px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
