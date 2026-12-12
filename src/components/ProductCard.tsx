@@ -6,6 +6,8 @@ import { productHref } from "@/lib/products";
 import { ArsPrice } from "@/components/ArsPrice";
 import { productMeta } from "@/lib/format";
 import { useCurrency } from "@/hooks/useCurrency";
+import { ChristmasCardGarland } from "@/components/holiday/ChristmasCardGarland";
+import { useHolidayTheme } from "@/components/holiday/HolidayProvider";
 import { ProductImage } from "./ProductImage";
 import { ColorSwatches } from "./ColorSwatches";
 
@@ -16,6 +18,7 @@ type Props = {
 
 export function ProductCard({ product, variant = "default" }: Props) {
   const { formatPrice } = useCurrency();
+  const { enabled: holiday } = useHolidayTheme();
   const meta = productMeta(product, formatPrice);
   const isCompact = variant === "compact";
   const colors = product.colors ?? [];
@@ -23,8 +26,9 @@ export function ProductCard({ product, variant = "default" }: Props) {
   return (
     <Link
       href={productHref(product)}
-      className="flex flex-col overflow-hidden rounded-xl border border-border bg-surface no-underline transition-shadow hover:shadow-sm hover:no-underline!"
+      className="relative flex flex-col overflow-hidden rounded-xl border border-border bg-surface no-underline transition-shadow hover:shadow-sm hover:no-underline!"
     >
+      {holiday ? <ChristmasCardGarland compact={isCompact} /> : null}
       <ProductImage
         product={product}
         className={isCompact ? "h-[130px] text-[10.5px]" : "h-[190px]"}
