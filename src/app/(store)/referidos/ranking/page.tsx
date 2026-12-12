@@ -4,7 +4,7 @@ import { campaign, ranking } from "../_prototipo/data";
 import { Card, Eyebrow, PrototypeBar } from "../_prototipo/ui";
 
 export const metadata: Metadata = {
-  title: "Ranking — Ayudanos a crecer — RAM Informatica",
+  title: "Ranking de referidos",
 };
 
 // PROTOTIPO — ranking público (datos ficticios).

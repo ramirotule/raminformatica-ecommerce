@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { ContactForm } from "./ContactForm";
 import { ContactWhatsAppCard } from "./ContactWhatsAppCard";
+import { socialMetadata } from "@/lib/seo/site";
 
-export const metadata: Metadata = {
-  title: "Contacto — RAM Informatica",
+export const metadata: Metadata = socialMetadata({
+  title: "Contacto",
   description:
-    "Escribinos: consultas, stock, envios o asesoramiento. RAM Informatica, Santa Rosa, La Pampa.",
-};
+    "Escribinos: consultas, stock, envíos o asesoramiento. RAM Informática, Santa Rosa, La Pampa.",
+  canonical: "/contacto",
+});
 
 export default function ContactoPage() {
   return (

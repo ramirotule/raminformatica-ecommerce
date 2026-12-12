@@ -36,8 +36,16 @@ export default function HomePage() {
           />
         </div>
 
-        <div className="mx-auto mt-4 w-full max-w-[1480px] px-4 md:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center gap-3.5">
+        <div className="mx-auto mt-6 w-full max-w-[1480px] px-4 md:px-6 lg:px-8">
+          <h1 className="max-w-[18ch] text-[26px] leading-tight font-bold tracking-tight md:text-[34px]">
+            RAM Informática — Tecnología en Santa Rosa, La Pampa
+          </h1>
+          <p className="mt-2 max-w-[46rem] text-sm leading-relaxed text-muted md:text-[15px]">
+            Tienda de tecnología en Santa Rosa, La Pampa, Argentina. Celulares,
+            notebooks, MacBooks, televisores y más, con precios claros y envíos
+            a todo el país.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3.5">
             <Link
               href="/catalogo"
               className="rounded-[9px] bg-primary px-[26px] py-3 text-[14px] font-semibold text-white no-underline hover:bg-primary-dark hover:!no-underline"

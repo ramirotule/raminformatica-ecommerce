@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import LogoEvolutionGallery from "@/components/LogoEvolutionGallery";
+import { socialMetadata } from "@/lib/seo/site";
 
-export const metadata: Metadata = {
-  title: "Nosotros — RAM Informática",
+export const metadata: Metadata = socialMetadata({
+  title: "Nosotros",
   description:
     "Conocé la historia de RAM Informática desde 2008 en Santa Rosa, La Pampa: del local a la calle al ecommerce actual.",
-};
+  canonical: "/nosotros",
+});
 
 export default function NosotrosPage() {
   return (
@@ -22,9 +24,9 @@ export default function NosotrosPage() {
             >
               Quiénes somos
             </p>
-            <h2 className="mb-5 text-[28px] leading-tight font-bold tracking-tight md:text-[34px]">
-              Nuestra historia: del local a la calle al ecommerce.
-            </h2>
+            <h1 className="mb-5 text-[28px] leading-tight font-bold tracking-tight md:text-[34px]">
+              RAM Informática: del local en Santa Rosa, La Pampa, al ecommerce.
+            </h1>
             <div className="space-y-4 text-[15px] leading-relaxed text-body-text">
               <p>
                 RAM Informática nació en <strong>agosto de 2008</strong>, con local

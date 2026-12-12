@@ -1,18 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ComboSelect } from "@/components/ComboSelect";
 import { PriceRangeBar } from "@/components/PriceRangeBar";
 import { ProductCard } from "@/components/ProductCard";
 import { useHolidayTheme } from "@/components/holiday/HolidayProvider";
 import { convertAmount, useCurrency } from "@/hooks/useCurrency";
+import type { PublicCategory, PublicSubcategory } from "@/lib/catalog/public";
+import { catalogHref, type CatalogSearchState } from "@/lib/catalog/urls";
 import {
   categoryLabels,
   filterProducts,
   getAllBrands,
   type CategoryId,
+  type Product,
   type SortOption,
 } from "@/lib/products";
 import { useCatalogStore } from "@/store/catalog-store";
@@ -33,59 +36,61 @@ const SORT_OPTIONS: { value: SortOption; label: string }[] = [
 
 const PAGE_SIZE = 8;
 
-export default function CatalogoClient() {
+export default function CatalogoClient({
+  initialProducts,
+  initialCategories,
+  initialSubcategories,
+  search,
+}: {
+  initialProducts: Product[];
+  initialCategories: PublicCategory[];
+  initialSubcategories: PublicSubcategory[];
+  search: CatalogSearchState;
+}) {
   const { enabled: holiday } = useHolidayTheme();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { currency, storeCurrency, blueVenta } = useCurrency();
-  const initialCat =
-    (searchParams.get("categoria") as CategoryId | null) ?? "all";
-  const initialQuery = searchParams.get("q") ?? "";
-  const initialBrand = searchParams.get("marca") ?? "all";
-  const featuredOnly = searchParams.get("destacados") === "1";
-  const products = useCatalogStore((s) => s.products);
+  const storeProducts = useCatalogStore((s) => s.products);
+  const productsHydrated = useCatalogStore((s) => s.hydrated);
   const storeCategories = useCategoriesStore((s) => s.categories);
+  const categoriesHydrated = useCategoriesStore((s) => s.hydrated);
   const storeSubcategories = useSubcategoriesStore((s) => s.subcategories);
+  const subcategoriesHydrated = useSubcategoriesStore((s) => s.hydrated);
+  const products =
+    productsHydrated && storeProducts.length > 0 ? storeProducts : initialProducts;
+  const liveCategories =
+    categoriesHydrated && storeCategories.length > 0
+      ? storeCategories
+      : initialCategories;
+  const liveSubcategories =
+    subcategoriesHydrated && storeSubcategories.length > 0
+      ? storeSubcategories
+      : initialSubcategories;
 
   const brands = useMemo(() => getAllBrands(products), [products]);
 
   const [category, setCategory] = useState<CategoryId | "all">(
-    initialCat === "all" || Boolean(initialCat) ? initialCat : "all",
+    search.category && search.category !== "all" ? search.category : "all",
   );
-  const [brand, setBrand] = useState<string>(initialBrand || "all");
+  const [brand, setBrand] = useState<string>(search.brand || "all");
   const [subcategory, setSubcategory] = useState<string>(
-    searchParams.get("subcategoria") ?? "all",
+    search.subcategory || "all",
   );
   /** Rangos en moneda de visualización. */
   const [minPrice, setMinPrice] = useState<number | undefined>(undefined);
   const [maxPrice, setMaxPrice] = useState<number | undefined>(undefined);
   const [filterByPrice, setFilterByPrice] = useState(false);
   const [sort, setSort] = useState<SortOption>("relevance");
-  const [query, setQuery] = useState(initialQuery);
-  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState(search.query);
+  const [page, setPage] = useState(search.page > 0 ? search.page : 1);
   /** En celular la lista de categorías es un acordeón (cerrado por defecto). */
   const [catOpen, setCatOpen] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-
-  useEffect(() => {
-    if (featuredOnly) {
-      router.replace("/destacados");
-      return;
-    }
-    setQuery(searchParams.get("q") ?? "");
-    const cat = searchParams.get("categoria");
-    setCategory(cat && cat !== "all" ? cat : "all");
-    setSubcategory(searchParams.get("subcategoria") ?? "all");
-    const marca = searchParams.get("marca");
-    if (!marca) {
-      setBrand("all");
-      return;
-    }
-    const match = brands.find(
-      (b) => b.toLowerCase() === marca.toLowerCase(),
-    );
-    setBrand(match ?? marca);
-  }, [searchParams, brands, featuredOnly, router]);
+  const selectedBrand =
+    !brand || brand === "all"
+      ? "all"
+      : (brands.find((item) => item.toLowerCase() === brand.toLowerCase()) ??
+        brand);
 
   const pushCatalogUrl = (next: {
     category?: CategoryId | "all";
@@ -93,54 +98,24 @@ export default function CatalogoClient() {
     brand?: string;
     subcategory?: string;
   }) => {
-    const params = new URLSearchParams();
     const cat = next.category ?? category;
     const q = next.query !== undefined ? next.query : query;
-    const b = next.brand ?? brand;
+    const b = next.brand ?? selectedBrand;
     const sub = next.subcategory ?? subcategory;
-
-    if (cat && cat !== "all") params.set("categoria", cat);
-    if (cat && cat !== "all" && sub && sub !== "all")
-      params.set("subcategoria", sub);
-
-    const trimmed = q.trim();
-    if (trimmed) params.set("q", trimmed);
-
-    if (b && b !== "all") params.set("marca", b);
-
-    const qs = params.toString();
-    router.push(qs ? `/catalogo?${qs}` : "/catalogo", { scroll: false });
-  };
-
-  const selectCategory = (id: CategoryId | "all") => {
-    setCategory(id);
-    // En celular, al elegir una categoría sin subcategorías se pliega el menú.
-    if (!(subcategoriesByCategory.get(id)?.length ?? 0)) setCatOpen(false);
-    setSubcategory("all");
-    // Si la marca elegida no existe en la nueva categoría, se limpia.
-    const available =
-      id === "all"
-        ? products
-        : products.filter((p) => p.category === id);
-    const keepBrand =
-      brand === "all" ||
-      available.some((p) => p.brand.toLowerCase() === brand.toLowerCase());
-    if (!keepBrand) setBrand("all");
-    pushCatalogUrl({
-      category: id,
-      brand: keepBrand ? brand : "all",
-      subcategory: "all",
-    });
-  };
-
-  const selectSubcategory = (name: string) => {
-    setSubcategory(name);
-    pushCatalogUrl({ subcategory: name });
+    router.push(
+      catalogHref({ category: cat, query: q, brand: b, subcategory: sub }),
+      { scroll: false },
+    );
   };
 
   const selectBrand = (nextBrand: string) => {
     setBrand(nextBrand);
     pushCatalogUrl({ brand: nextBrand });
+  };
+
+  const changeSort = (next: SortOption) => {
+    setSort(next);
+    setPage(1);
   };
 
   /** Base sin filtro de precio (para rangos y conteos). */
@@ -149,14 +124,14 @@ export default function CatalogoClient() {
       filterProducts(
         {
           category,
-          brand,
+          brand: selectedBrand,
           subcategory,
           query,
           sort: "relevance",
         },
         products,
       ),
-    [category, brand, subcategory, query, products],
+    [category, selectedBrand, subcategory, query, products],
   );
 
   const toStoreAmount = (amount: number) =>
@@ -173,11 +148,14 @@ export default function CatalogoClient() {
     return { min, max };
   }, [baseList, currency, storeCurrency, blueVenta]);
 
-  // Si cambia la moneda o el universo de precios, resetear el rango
-  useEffect(() => {
+  const priceScope = `${currency}|${category}|${selectedBrand}|${subcategory}|${query}`;
+  const [priceScopeSeen, setPriceScopeSeen] = useState(priceScope);
+  if (priceScope !== priceScopeSeen) {
+    setPriceScopeSeen(priceScope);
     setMinPrice(undefined);
     setMaxPrice(undefined);
-  }, [currency, category, brand, subcategory, query]);
+    setPage(1);
+  }
 
   const storeMin =
     filterByPrice && minPrice != null ? toStoreAmount(minPrice) : undefined;
@@ -189,7 +167,7 @@ export default function CatalogoClient() {
       filterProducts(
         {
           category,
-          brand,
+          brand: selectedBrand,
           subcategory,
           query,
           minPrice: storeMin,
@@ -198,7 +176,7 @@ export default function CatalogoClient() {
         },
         products,
       ),
-    [category, brand, subcategory, query, storeMin, storeMax, sort, products],
+    [category, selectedBrand, subcategory, query, storeMin, storeMax, sort, products],
   );
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -209,30 +187,19 @@ export default function CatalogoClient() {
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, currentPage]);
 
-  // Reset página al cambiar filtros
-  useEffect(() => {
-    setPage(1);
-  }, [category, brand, subcategory, query, storeMin, storeMax, sort]);
-
   const pageNumbers = useMemo(() => {
     const maxButtons = 5;
     if (totalPages <= maxButtons) {
       return Array.from({ length: totalPages }, (_, i) => i + 1);
     }
     let start = Math.max(1, currentPage - 2);
-    let end = Math.min(totalPages, start + maxButtons - 1);
+    const end = Math.min(totalPages, start + maxButtons - 1);
     start = Math.max(1, end - maxButtons + 1);
     return Array.from({ length: end - start + 1 }, (_, i) => start + i);
   }, [currentPage, totalPages]);
 
-  const goToPage = (p: number) => {
-    const next = Math.min(totalPages, Math.max(1, p));
-    setPage(next);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
   const categories: { id: CategoryId | "all"; label: string }[] = useMemo(() => {
-    const fromStore = storeCategories
+    const fromStore = liveCategories
       .filter((c) => c.active)
       .map((c) => ({ id: c.id, label: c.name }));
     const list = (
@@ -244,12 +211,12 @@ export default function CatalogoClient() {
           }))
     ).sort((a, b) => a.label.localeCompare(b.label, "es"));
     return [{ id: "all", label: "Todos" }, ...list];
-  }, [storeCategories]);
+  }, [liveCategories]);
 
   /** Subcategorías activas con productos de cada categoría, ordenadas A → Z. */
   const subcategoriesByCategory = useMemo(() => {
     const map = new Map<string, string[]>();
-    for (const sub of storeSubcategories) {
+    for (const sub of liveSubcategories) {
       if (!sub.active) continue;
       const hasProducts = products.some(
         (p) =>
@@ -265,7 +232,7 @@ export default function CatalogoClient() {
       list.sort((a, b) => a.localeCompare(b, "es"));
     }
     return map;
-  }, [storeSubcategories, products]);
+  }, [liveSubcategories, products]);
 
   /** Solo las marcas que tienen productos en la categoría elegida. */
   const categoryBrands = useMemo(
@@ -290,7 +257,7 @@ export default function CatalogoClient() {
     filterByPrice && (minPrice != null || maxPrice != null);
 
   const activeFilters =
-    (brand !== "all" ? 1 : 0) +
+    (selectedBrand !== "all" ? 1 : 0) +
     (subcategory !== "all" ? 1 : 0) +
     (priceActive ? 1 : 0) +
     (query.trim() ? 1 : 0) +
@@ -308,6 +275,42 @@ export default function CatalogoClient() {
     router.push("/catalogo", { scroll: false });
   };
 
+  const categoryHref = (id: CategoryId | "all") => {
+    const available =
+      id === "all" ? products : products.filter((p) => p.category === id);
+    const keepBrand =
+      selectedBrand === "all" ||
+      available.some((p) => p.brand.toLowerCase() === selectedBrand.toLowerCase());
+    return catalogHref({
+      category: id,
+      query,
+      brand: keepBrand ? selectedBrand : "all",
+      subcategory: "all",
+    });
+  };
+
+  const pageHref = (nextPage: number) =>
+    catalogHref({
+      category,
+      query,
+      brand: selectedBrand,
+      subcategory,
+      page: nextPage,
+    });
+
+  const activeCategoryLabel =
+    category === "all"
+      ? null
+      : (categories.find((item) => item.id === category)?.label ??
+        categoryLabels[category] ??
+        category);
+  const heading = activeCategoryLabel
+    ? `${activeCategoryLabel} en RAM Informática`
+    : "Catálogo de RAM Informática";
+  const intro = activeCategoryLabel
+    ? `Comprá ${activeCategoryLabel.toLowerCase()} en RAM Informática, Santa Rosa, La Pampa, Argentina. Precios claros y envíos a todo el país.`
+    : "Celulares, notebooks, MacBooks, televisores y más tecnología en Santa Rosa, La Pampa, Argentina.";
+
   const categoryItems = (
     <>
                 {categories.map((cat) => {
@@ -315,40 +318,44 @@ export default function CatalogoClient() {
                   const subs = subcategoriesByCategory.get(cat.id) ?? [];
                   return (
                     <div key={cat.id} className="flex flex-col gap-1">
-                      <button
-                        type="button"
-                        onClick={() => selectCategory(cat.id)}
+                      <Link
+                        href={categoryHref(cat.id)}
+                        aria-current={active ? "page" : undefined}
                         aria-expanded={subs.length > 0 ? active : undefined}
-                        className={`cursor-pointer rounded-lg border-none px-3 py-2.5 text-left text-sm ${
+                        onClick={() => {
+                          if (!(subs.length > 0)) setCatOpen(false);
+                        }}
+                        className={`cursor-pointer rounded-lg border-none px-3 py-2.5 text-left text-sm no-underline hover:!no-underline ${
                           active
                             ? "bg-primary-soft font-bold text-primary-dark"
                             : "bg-transparent font-medium text-body-text"
                         }`}
                       >
                         {cat.label}
-                      </button>
+                      </Link>
                       {active && subs.length > 0 && (
                         <div className="ml-3 flex flex-col gap-0.5 border-l border-border pl-2">
                           {subs.map((name) => {
                             const selected =
                               subcategory.toLowerCase() === name.toLowerCase();
                             return (
-                              <button
+                              <Link
                                 key={name}
-                                type="button"
-                                // Tocar la elegida de nuevo la deselecciona.
-                                onClick={() =>
-                                  selectSubcategory(selected ? "all" : name)
-                                }
-                                aria-pressed={selected}
-                                className={`cursor-pointer rounded-md border-none px-3 py-1.5 text-left text-[13px] ${
+                                href={catalogHref({
+                                  category,
+                                  query,
+                                  brand: selectedBrand,
+                                  subcategory: selected ? "all" : name,
+                                })}
+                                aria-current={selected ? "page" : undefined}
+                                className={`cursor-pointer rounded-md border-none px-3 py-1.5 text-left text-[13px] no-underline hover:!no-underline ${
                                   selected
                                     ? "bg-primary-softer font-bold text-primary-dark"
                                     : "bg-transparent font-medium text-muted"
                                 }`}
                               >
                                 {name}
-                              </button>
+                              </Link>
                             );
                           })}
                         </div>
@@ -367,7 +374,25 @@ export default function CatalogoClient() {
           <Link href="/" className="text-muted-soft">
             Inicio
           </Link>{" "}
-          / <span className="text-foreground">Catálogo</span>
+          /{" "}
+          {category === "all" ? (
+            <span className="text-foreground">Catálogo</span>
+          ) : (
+            <>
+              <Link href="/catalogo" className="text-muted-soft">
+                Catálogo
+              </Link>{" "}
+              / <span className="text-foreground">{activeCategoryLabel}</span>
+            </>
+          )}
+        </div>
+        <div className="px-4 pt-3 md:px-6 lg:px-4 xl:px-5">
+          <h1 className="m-0 max-w-[22ch] text-[26px] leading-tight font-bold tracking-tight md:text-[32px]">
+            {heading}
+          </h1>
+          <p className="mt-2 max-w-[46rem] text-sm leading-relaxed text-muted">
+            {intro}
+          </p>
         </div>
 
         <div className="flex flex-col gap-5 px-4 py-5 pb-[60px] md:px-6 lg:flex-row lg:items-start lg:gap-6 lg:px-0 lg:pl-3 lg:pr-6 xl:pl-4 xl:pr-8">
@@ -424,7 +449,7 @@ export default function CatalogoClient() {
                 )}
                 <div className="grid grid-cols-2 gap-2">
                   <ComboSelect
-                    value={brand}
+                    value={selectedBrand}
                     options={brandOptions}
                     onChange={selectBrand}
                     placeholder="Marca"
@@ -435,7 +460,7 @@ export default function CatalogoClient() {
                   <ComboSelect
                     value={sort}
                     options={SORT_OPTIONS}
-                    onChange={setSort}
+                    onChange={changeSort}
                     placeholder="Ordenar"
                     searchable
                     searchPlaceholder="Buscar orden…"
@@ -520,7 +545,7 @@ export default function CatalogoClient() {
 
               <div className="flex min-w-0 flex-wrap items-center gap-2 max-lg:w-full lg:shrink-0 lg:justify-end">
                 <ComboSelect
-                  value={brand}
+                  value={selectedBrand}
                   options={brandOptions}
                   onChange={selectBrand}
                   placeholder="Marca"
@@ -542,7 +567,7 @@ export default function CatalogoClient() {
                   label="Ordenar"
                   value={sort}
                   options={SORT_OPTIONS}
-                  onChange={setSort}
+                  onChange={changeSort}
                   searchable
                   searchPlaceholder="Buscar orden…"
                 />
@@ -583,65 +608,70 @@ export default function CatalogoClient() {
                   aria-label="Paginación"
                   className="mt-8 flex flex-wrap items-center justify-center gap-1.5"
                 >
-                  <button
-                    type="button"
-                    disabled={currentPage <= 1}
-                    onClick={() => goToPage(currentPage - 1)}
-                    className="cursor-pointer rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Anterior
-                  </button>
+                  {currentPage > 1 ? (
+                    <Link
+                      href={pageHref(currentPage - 1)}
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-foreground no-underline hover:!no-underline"
+                    >
+                      Anterior
+                    </Link>
+                  ) : (
+                    <span className="rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-foreground opacity-40">
+                      Anterior
+                    </span>
+                  )}
                   {pageNumbers[0] > 1 && (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => goToPage(1)}
-                        className="cursor-pointer rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold"
+                      <Link
+                        href={pageHref(1)}
+                        className="rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-foreground no-underline hover:!no-underline"
                       >
                         1
-                      </button>
+                      </Link>
                       {pageNumbers[0] > 2 && (
                         <span className="px-1 text-muted-soft">…</span>
                       )}
                     </>
                   )}
                   {pageNumbers.map((n) => (
-                    <button
+                    <Link
                       key={n}
-                      type="button"
-                      onClick={() => goToPage(n)}
+                      href={pageHref(n)}
                       aria-current={n === currentPage ? "page" : undefined}
-                      className={`min-w-9 cursor-pointer rounded-lg border px-3 py-2 text-[13px] font-semibold ${
+                      className={`min-w-9 rounded-lg border px-3 py-2 text-center text-[13px] font-semibold no-underline hover:!no-underline ${
                         n === currentPage
                           ? "border-primary bg-primary text-white"
                           : "border-border bg-surface text-foreground hover:bg-accent-soft"
                       }`}
                     >
                       {n}
-                    </button>
+                    </Link>
                   ))}
                   {pageNumbers[pageNumbers.length - 1] < totalPages && (
                     <>
                       {pageNumbers[pageNumbers.length - 1] < totalPages - 1 && (
                         <span className="px-1 text-muted-soft">…</span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => goToPage(totalPages)}
-                        className="cursor-pointer rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold"
+                      <Link
+                        href={pageHref(totalPages)}
+                        className="rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-foreground no-underline hover:!no-underline"
                       >
                         {totalPages}
-                      </button>
+                      </Link>
                     </>
                   )}
-                  <button
-                    type="button"
-                    disabled={currentPage >= totalPages}
-                    onClick={() => goToPage(currentPage + 1)}
-                    className="cursor-pointer rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Siguiente
-                  </button>
+                  {currentPage < totalPages ? (
+                    <Link
+                      href={pageHref(currentPage + 1)}
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-foreground no-underline hover:!no-underline"
+                    >
+                      Siguiente
+                    </Link>
+                  ) : (
+                    <span className="rounded-lg border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-foreground opacity-40">
+                      Siguiente
+                    </span>
+                  )}
                 </nav>
               )}
             </>

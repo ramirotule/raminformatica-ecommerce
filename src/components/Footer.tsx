@@ -1,17 +1,8 @@
-import { whatsappHref } from "@/lib/social";
+import { SOCIAL_PROFILES, whatsappHref } from "@/lib/social";
 
-/** Redes oficiales de RAM Informatica. */
+/** Redes oficiales de RAM Informática. */
 const SOCIAL_LINKS = [
-  {
-    id: "instagram",
-    label: "Instagram",
-    href: "https://www.instagram.com/ram.informatica",
-  },
-  {
-    id: "facebook",
-    label: "Facebook",
-    href: "https://www.facebook.com/ram.informatica",
-  },
+  ...SOCIAL_PROFILES,
   {
     id: "whatsapp",
     label: "WhatsApp",
@@ -26,7 +17,7 @@ export function Footer() {
         <div>
           <div className="mb-2.5 text-[12.5px] font-bold">Redes Sociales</div>
           <p className="mb-3 max-w-[220px] text-[13px] leading-relaxed text-muted">
-          Seguinos en nuestras redes sociales y mantenete al tanto de los ultimos ingresos, novedades, promociones y lanzamientos de RAM Informatica.
+          Seguinos en nuestras redes sociales y mantenete al tanto de los últimos ingresos, novedades, promociones y lanzamientos de RAM Informática.
           </p>
           <div className="flex flex-wrap gap-2">
             {SOCIAL_LINKS.map((social) => (
@@ -89,7 +80,7 @@ export function Footer() {
         </div>
       </div>
       <div className="border-t border-border-soft px-6 py-4 text-xs text-muted-soft md:px-10">
-        © 2026 RAM Informatica. Todos los derechos reservados.
+        © 2026 RAM Informática. Todos los derechos reservados.
       </div>
     </footer>
   );
