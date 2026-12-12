@@ -1,0 +1,377 @@
+import assert from "node:assert/strict";
+import { planCatalogSync } from "../src/lib/supplier-prices/catalog-sync";
+import { groupSupplierOffers } from "../src/lib/supplier-prices/compare";
+import { parseWhatsAppPriceList } from "../src/lib/supplier-prices/parse-whatsapp";
+import { ramSalePriceUsd } from "../src/lib/supplier-prices/pricing";
+import type { ParsedSupplierItem } from "../src/lib/supplier-prices/types";
+
+let failed = 0;
+
+function check(name: string, fn: () => void) {
+  try {
+    fn();
+    console.log(`ok  ${name}`);
+  } catch (error) {
+    failed += 1;
+    console.error(`FAIL ${name}`);
+    console.error(error);
+  }
+}
+
+function expectClose(actual: number, expected: number) {
+  assert.equal(actual, expected);
+}
+
+const SAMPLE = `
+*Gm imports - lista ARG*
+📅 12/12
+Precios en USD
+
+🍎 *APPLE / IPHONE*
+
+iPhone 16 Pro Max 256GB Negro $1.450
+iPhone 16 Pro 128GB CPO USD 980
+iPhone 15 128gb nuevo u$s 780
+16 Pro Max 256GB $1400
+
+*SAMSUNG*
+S24 Ultra 12/256 $1100
+A55 8/256 activado $250
+
+*XIAOMI / MOTOROLA*
+Redmi Note 13 8/256 $210
+Moto G84 256GB open box 180 usd
+
+*CONSOLAS / GAMING*
+PS5 Slim 1TB $520
+PS5 usado $350
+
+*PERFUMES*
+Sauvage Elixir Tester $55
+
+*ACCESORIOS*
+AirPods Pro 2 $210
+AirPods Pro replica $25
+`;
+
+check("formula redondea al múltiplo de 5 más cercano", () => {
+  expectClose(ramSalePriceUsd(100), Math.round((100 / 0.87 + 30) / 5) * 5);
+  expectClose(ramSalePriceUsd(87), 130);
+  expectClose(ramSalePriceUsd(850), 1005);
+  expectClose(ramSalePriceUsd(1450), 1695);
+  expectClose(ramSalePriceUsd(520), 630);
+  expectClose(ramSalePriceUsd(0), 0);
+  expectClose(ramSalePriceUsd(-10), 0);
+  const hand = Math.round((850 / 0.87 + 30) / 5) * 5;
+  expectClose(hand, 1005);
+});
+
+check("separa sellado, cpo, open box, activado, usado, tester y réplica", () => {
+  const items = parseWhatsAppPriceList(SAMPLE);
+  const by = (predicate: (item: ParsedSupplierItem) => boolean) =>
+    items.find(predicate);
+
+  const max = by((item) => /16 pro max/i.test(item.model) && item.color === "Negro");
+  assert.ok(max);
+  assert.equal(max.condition, "sellado");
+  assert.equal(max.costUsd, 1450);
+  assert.equal(max.storage, "256GB");
+  assert.equal(max.ramSalePriceUsd, ramSalePriceUsd(1450));
+  assert.equal(max.category, "Apple");
+
+  const cpo = by((item) => /16 pro/i.test(item.model) && !/max/i.test(item.model));
+  assert.ok(cpo);
+  assert.equal(cpo.condition, "cpo");
+  assert.equal(cpo.costUsd, 980);
+  assert.equal(cpo.storage, "128GB");
+  assert.notEqual(cpo.normalizedKey, max.normalizedKey);
+
+  const sellado15 = by((item) => /iphone 15/i.test(item.model));
+  assert.ok(sellado15);
+  assert.equal(sellado15.condition, "sellado");
+  assert.equal(sellado15.costUsd, 780);
+
+  const short = by(
+    (item) => /16 pro max/i.test(item.model) && item.costUsd === 1400,
+  );
+  assert.ok(short);
+  assert.equal(short.condition, "sellado");
+  assert.match(short.model, /^iPhone /);
+
+  const ultra = by((item) => /s24 ultra/i.test(item.model));
+  assert.ok(ultra);
+  assert.equal(ultra.condition, "sellado");
+  assert.equal(ultra.storage, "256GB");
+  assert.equal(ultra.ram, "12GB");
+  assert.equal(ultra.category, "Samsung");
+  assert.equal(ultra.costUsd, 1100);
+
+  const a55 = by((item) => /a55/i.test(item.model));
+  assert.ok(a55);
+  assert.equal(a55.condition, "activado");
+  assert.equal(a55.ram, "8GB");
+  assert.equal(a55.category, "Samsung");
+
+  const redmi = by((item) => /redmi/i.test(item.model));
+  assert.ok(redmi);
+  assert.equal(redmi.category, "Xiaomi");
+  assert.equal(redmi.condition, "sellado");
+  assert.equal(redmi.costUsd, 210);
+
+  const moto = by((item) => /moto g84/i.test(item.model));
+  assert.ok(moto);
+  assert.equal(moto.condition, "open_box");
+  assert.equal(moto.category, "Motorola");
+  assert.equal(moto.costUsd, 180);
+
+  const ps5 = by((item) => /ps5 slim/i.test(item.model));
+  assert.ok(ps5);
+  assert.equal(ps5.condition, "sellado");
+  assert.equal(ps5.storage, "1TB");
+  assert.equal(ps5.category, "Consolas/Gaming");
+  assert.equal(ps5.costUsd, 520);
+
+  const used = by((item) => /^ps5$/i.test(item.model) || (item.model === "PS5" && item.condition === "usado"));
+  assert.ok(used);
+  assert.equal(used.condition, "usado");
+  assert.equal(used.costUsd, 350);
+  assert.notEqual(used.normalizedKey + used.condition, ps5.normalizedKey + ps5.condition);
+
+  const tester = by((item) => /sauvage/i.test(item.model));
+  assert.ok(tester);
+  assert.equal(tester.condition, "tester");
+  assert.equal(tester.category, "Perfumes");
+
+  const pods = items.filter((item) => /airpods pro/i.test(item.model));
+  assert.equal(pods.length, 2);
+  assert.equal(pods.find((item) => item.costUsd === 210)?.condition, "sellado");
+  assert.equal(pods.find((item) => item.costUsd === 25)?.condition, "replica");
+  assert.equal(pods[0]?.category, "Accesorios");
+
+  assert.equal(
+    items.some((item) => /gm imports|lista arg|apple \/ iphone/i.test(item.model)),
+    false,
+  );
+});
+
+check("formatos de precio USD y almacenamiento", () => {
+  const items = parseWhatsAppPriceList(`
+iPhone 14 128GB sellado $850
+iPhone 14 128GB USD$860
+iPhone 13 128 450 usd
+iPhone 12 64GB u$s850
+iPhone 11 64GB 320usd
+MacBook Air 15 16/512 $1400
+`);
+  assert.deepEqual(
+    items.map((item) => item.costUsd),
+    [850, 860, 450, 850, 320, 1400],
+  );
+  assert.equal(items[0]?.condition, "sellado");
+  assert.equal(items[2]?.storage, "128GB");
+  assert.equal(items[4]?.storage, "64GB");
+  assert.equal(items[5]?.ram, "16GB");
+  assert.equal(items[5]?.storage, "512GB");
+  assert.equal(items[3]?.costUsd, 850);
+  assert.notEqual(items[2]?.costUsd, 128);
+});
+
+check("no mezcla el mismo modelo sellado con CPO, open box, activado, resellado o usado", () => {
+  const items = parseWhatsAppPriceList(`
+iPhone 13 128GB sellado $500
+iPhone 13 128GB CPO $420
+iPhone 13 128GB Open Box $400
+iPhone 13 128GB activado $390
+iPhone 13 128GB resellado $360
+iPhone 13 128GB usado $300
+iPhone 13 128GB semi nuevo $310
+iPhone 13 128GB caja abierta $405
+Perfume Sauvage réplica $20
+`);
+  const conditions = items
+    .filter((item) => /iphone 13/i.test(item.model))
+    .map((item) => item.condition);
+  assert.deepEqual(conditions, [
+    "sellado",
+    "cpo",
+    "open_box",
+    "activado",
+    "resellado",
+    "usado",
+    "usado",
+    "open_box",
+  ]);
+  const keys = new Set(
+    items
+      .filter((item) => /iphone 13/i.test(item.model))
+      .map((item) => `${item.normalizedKey}|${item.condition}`),
+  );
+  assert.equal(keys.size, 6);
+  assert.equal(items.find((item) => /sauvage/i.test(item.model))?.condition, "replica");
+});
+
+check("hereda la condición de la sección y lee variantes multilínea", () => {
+  const items = parseWhatsAppPriceList(`
+[12/12, 10:41] Ventas Quiro: *USADOS*
+PS5 Digital $340
+
+*IPHONE*
+iPhone 16 Pro Max
+256GB Desert Titanium
+USD 1.460
+
+iPhone 16 Pro Max 256GB
+▪️ Negro $1450
+▪️ Natural Titanium USD 1470
+▪️ Desert CPO $1200
+`);
+  assert.equal(items[0]?.model.includes("PS5"), true);
+  assert.equal(items[0]?.condition, "usado");
+  assert.equal(items[0]?.costUsd, 340);
+
+  const block = items.find((item) => item.costUsd === 1460);
+  assert.ok(block);
+  assert.equal(block.condition, "sellado");
+  assert.equal(block.storage, "256GB");
+  assert.equal(block.color, "Desert Titanium");
+  assert.match(block.model, /iPhone 16 Pro Max/i);
+
+  const negro = items.find((item) => item.costUsd === 1450);
+  const natural = items.find((item) => item.costUsd === 1470);
+  const desertCpo = items.find((item) => item.costUsd === 1200);
+  assert.equal(negro?.condition, "sellado");
+  assert.equal(negro?.color, "Negro");
+  assert.equal(natural?.color, "Natural Titanium");
+  assert.equal(desertCpo?.condition, "cpo");
+  assert.equal(negro?.normalizedKey, natural?.normalizedKey);
+  assert.notEqual(
+    `${negro?.normalizedKey}|${negro?.condition}`,
+    `${desertCpo?.normalizedKey}|${desertCpo?.condition}`,
+  );
+});
+
+check("ranking #1 #2 #3 y spread contra el segundo", () => {
+  const base = {
+    category: "Apple",
+    storage: "256GB",
+    ram: null,
+    color: "Negro",
+    section: "",
+    rawLine: "",
+    sku: null,
+    normalizedKey: "iphone16promax|256gb|",
+    model: "iPhone 16 Pro Max 256GB",
+  };
+  const offer = (
+    supplierName: string,
+    costUsd: number,
+    condition: ParsedSupplierItem["condition"],
+  ) => ({
+    ...base,
+    supplierName,
+    supplierKey: supplierName.toLowerCase(),
+    listDate: "2026-12-12",
+    condition,
+    costUsd,
+    ramSalePriceUsd: ramSalePriceUsd(costUsd),
+  });
+  const groups = groupSupplierOffers([
+    offer("Zentek BA", 1500, "sellado"),
+    offer("Gm imports", 1450, "sellado"),
+    offer("Di electronics", 1490, "sellado"),
+    offer("Mayorista Cba SA", 1510, "sellado"),
+    offer("Gm imports", 900, "cpo"),
+    offer("Zentek BA", 880, "cpo"),
+  ]);
+  assert.equal(groups.length, 2);
+  const sealed = groups.find((group) => group.condition === "sellado");
+  assert.ok(sealed);
+  assert.deepEqual(
+    sealed.offers.map((row) => [row.rank, row.supplierName, row.costUsd]),
+    [
+      [1, "Gm imports", 1450],
+      [2, "Di electronics", 1490],
+      [3, "Zentek BA", 1500],
+    ],
+  );
+  assert.equal(sealed.supplierCount, 4);
+  assert.equal(sealed.offers[0]?.spreadVsSecond, 40);
+  assert.equal(sealed.offers[0]?.ramSalePriceUsd, ramSalePriceUsd(1450));
+  const cpo = groups.find((group) => group.condition === "cpo");
+  assert.equal(cpo?.offers[0]?.supplierName, "Zentek BA");
+  assert.equal(cpo?.offers[0]?.costUsd, 880);
+});
+
+check("sync de catálogo solo toca sellados matcheados y no borra el resto", () => {
+  const items = parseWhatsAppPriceList(`
+iPhone 16 Pro Max 256GB $1450
+iPhone 16 Pro Max 256GB CPO $980
+PS5 Slim $520
+Gadget Inventado 128GB $99
+`);
+  const products = [
+    {
+      id: 1,
+      name: "iPhone 16 Pro Max 256GB",
+      costPrice: 1000,
+      price: 2000,
+      stock: 0,
+      storage: "256GB",
+      ram: "",
+    },
+    {
+      id: 2,
+      name: "PS5 Slim",
+      costPrice: 400,
+      price: 600,
+      stock: 4,
+      storage: "",
+      ram: "",
+    },
+    {
+      id: 3,
+      name: "AirPods Pro",
+      costPrice: 180,
+      price: 250,
+      stock: 2,
+      storage: "",
+      ram: "",
+    },
+  ];
+  const plan = planCatalogSync(products, items);
+  const ids = plan.updates.map((row) => row.productId).sort();
+  assert.deepEqual(ids, [1, 2]);
+  const phone = plan.updates.find((row) => row.productId === 1);
+  assert.equal(phone?.costUsd, 1450);
+  assert.equal(phone?.ramSalePriceUsd, ramSalePriceUsd(1450));
+  assert.equal(phone?.nextStock, 1);
+  assert.equal(phone?.previousStock, 0);
+  const ps5 = plan.updates.find((row) => row.productId === 2);
+  assert.equal(ps5?.costUsd, 520);
+  assert.equal(ps5?.nextStock, 4);
+  assert.equal(
+    plan.updates.some((row) => row.productId === 3),
+    false,
+  );
+  assert.equal(
+    plan.skipped.some((row) => /gadget inventado/i.test(row.model ?? "")),
+    true,
+  );
+
+  const withCpo = planCatalogSync(products, items, {
+    conditions: ["sellado", "cpo"],
+  });
+  const phoneMatches = withCpo.updates.filter((row) => row.productId === 1);
+  assert.equal(phoneMatches.length, 0);
+  assert.equal(
+    withCpo.skipped.some((row) => row.productId === 1),
+    true,
+  );
+});
+
+if (failed > 0) {
+  console.error(`\n${failed} chequeo(s) fallaron`);
+  process.exit(1);
+}
+
+console.log("\nParser, fórmula y sync OK");

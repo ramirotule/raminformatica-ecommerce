@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CategoryIcon } from "@/components/CategoryIcon";
+import { useClientShuffle } from "@/hooks/useClientShuffle";
 import { categoryLabels, homeCategoryIds } from "@/lib/products";
 import { useCategoriesStore } from "@/store/categories-store";
 
@@ -15,7 +16,7 @@ export function CategoryCarousel() {
   const router = useRouter();
   const storeCategories = useCategoriesStore((s) => s.categories);
 
-  const items = useMemo(() => {
+  const baseItems = useMemo(() => {
     const active = storeCategories
       .filter((c) => c.active)
       .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -26,6 +27,8 @@ export function CategoryCarousel() {
       label: categoryLabels[id] ?? id,
     }));
   }, [storeCategories]);
+  const itemSignature = baseItems.map((item) => item.id).join("|");
+  const { items } = useClientShuffle(baseItems, itemSignature);
 
   // Varias copias para que siempre haya overflow y el loop sea invisible
   const track = useMemo(() => {

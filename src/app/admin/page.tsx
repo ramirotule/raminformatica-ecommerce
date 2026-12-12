@@ -70,6 +70,12 @@ export default function AdminHomePage() {
             + Nuevo producto
           </Link>
           <Link
+            href="/admin/precios-proveedores"
+            className="rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-foreground no-underline hover:!no-underline"
+          >
+            Precios proveedores
+          </Link>
+          <Link
             href="/admin/proveedores"
             className="rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-foreground no-underline hover:!no-underline"
           >

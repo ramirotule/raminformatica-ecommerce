@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CategoryCarousel } from "@/components/CategoryCarousel";
 import { ProductCard } from "@/components/ProductCard";
 import { TrustIcon } from "@/components/TrustIcon";
+import { useClientShuffle } from "@/hooks/useClientShuffle";
 import { trustBadges } from "@/lib/products";
 import { useCatalogStore } from "@/store/catalog-store";
 import { useStoreConfig } from "@/store/store-config";
@@ -14,8 +15,13 @@ export default function HomePage() {
   const products = useCatalogStore((s) => s.products);
   const config = useStoreConfig((s) => s.config);
   const configHydrated = useStoreConfig((s) => s.hydrated);
-  const featured = products.filter((p) => p.featured).slice(0, 6);
-  const showcase = featured.length > 0 ? featured : products.slice(0, 6);
+  const showcaseBase = useMemo(() => {
+    const featured = products.filter((p) => p.featured);
+    const source = featured.length > 0 ? featured : products;
+    return source.slice(0, 6);
+  }, [products]);
+  const showcaseSignature = showcaseBase.map((product) => product.id).join(",");
+  const { items: showcase } = useClientShuffle(showcaseBase, showcaseSignature);
   const heroSlides = config.heroSlides ?? [];
 
   return (
@@ -125,14 +131,21 @@ function HeroProductsCarousel({
         },
       },
     ];
-  }, [customSlides]);
+  }, [customSlides, configHydrated]);
+  const slideSignature = slides
+    .map(
+      (entry) =>
+        `${entry.slide.imageUrl}|${entry.slide.mobileImageUrl ?? ""}|${entry.slide.href}|${entry.slide.title ?? ""}`,
+    )
+    .join("\n");
+  const { items: orderedSlides, ready: slidesReady } = useClientShuffle(
+    slides,
+    slideSignature,
+  );
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
-  const total = slides.length;
-
-  useEffect(() => {
-    if (index > total - 1) setIndex(0);
-  }, [index, total]);
+  const total = orderedSlides.length;
+  const safeIndex = total > 0 ? index % total : 0;
 
   useEffect(() => {
     if (total <= 1 || paused) return;
@@ -146,7 +159,7 @@ function HeroProductsCarousel({
     setIndex((prev) => (prev + step + total) % total);
   };
 
-  if (!configHydrated) {
+  if (!configHydrated || !slidesReady) {
     return (
       <div className="relative h-[250px] w-full overflow-hidden rounded-2xl border border-border-soft bg-surface sm:h-[320px] md:h-[560px]" />
     );
@@ -154,11 +167,11 @@ function HeroProductsCarousel({
 
   return (
     <div className="relative h-[250px] w-full overflow-hidden rounded-2xl border border-border-soft bg-surface sm:h-[320px] md:h-[560px]">
-      {slides.map((slide, i) => (
+      {orderedSlides.map((slide, i) => (
         <div
           key={`${slide.slide.imageUrl}-${i}`}
           className={`absolute inset-0 transition-all duration-[1400ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            i === index
+            i === safeIndex
               ? "z-[2] scale-100 opacity-100 blur-0"
               : "pointer-events-none z-[1] scale-[1.03] opacity-0 blur-[2px]"
           }`}
@@ -218,14 +231,14 @@ function HeroProductsCarousel({
           </button>
 
           <div className="absolute right-0 bottom-3 left-0 z-10 flex items-center justify-center gap-2">
-            {slides.map((_, i) => (
+            {orderedSlides.map((_, i) => (
               <button
                 key={i}
                 type="button"
                 onClick={() => setIndex(i)}
                 aria-label={`Ir al slide ${i + 1}`}
                 className={`h-2 rounded-full transition-all ${
-                  i === index ? "w-5 bg-white" : "w-2 bg-white/60"
+                  i === safeIndex ? "w-5 bg-white" : "w-2 bg-white/60"
                 }`}
               />
             ))}
