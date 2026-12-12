@@ -6,6 +6,9 @@ import { useEffect, useState } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FxRateLoader } from "@/components/FxRateLoader";
 import { HeaderSearch } from "@/components/HeaderSearch";
+import { HolidayGarland } from "@/components/holiday/HolidayGarland";
+import { HolidayRibbon } from "@/components/holiday/HolidayRibbon";
+import { useHolidayTheme } from "@/components/holiday/HolidayProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { trackEvent } from "@/lib/analytics";
 import { useAuthStore } from "@/store/auth-store";
@@ -35,6 +38,7 @@ export function Header() {
     };
   }, [mobileMenuOpen]);
 
+  const { enabled: holiday, ribbonVisible } = useHolidayTheme();
   const count = mounted ? cartCount : 0;
   const isLoggedIn = mounted && Boolean(user);
   const accountLabel = isLoggedIn
@@ -48,9 +52,15 @@ export function Header() {
   const isContacto = pathname.startsWith("/contacto");
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-md">
+    <header
+      className={`sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-md ${
+        holiday ? "holiday-header" : ""
+      }`}
+    >
+      {holiday ? <HolidayGarland /> : null}
+      {ribbonVisible ? <HolidayRibbon /> : null}
       <div className="flex min-h-[104px] items-center gap-4 py-2.5 pr-4 pl-1.5 sm:gap-6 md:min-h-[120px] md:py-3 md:pr-10 md:pl-2">
-        <BrandLogo size="md" />
+        <BrandLogo size="md" festive={holiday} />
 
         <nav className="hidden items-center gap-0.5 md:ml-5 md:flex xl:ml-8 xl:gap-1">
           <Link

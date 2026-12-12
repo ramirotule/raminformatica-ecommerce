@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CategoryCarousel } from "@/components/CategoryCarousel";
 import { ProductCard } from "@/components/ProductCard";
+import { useHolidayTheme } from "@/components/holiday/HolidayProvider";
 import { TrustIcon } from "@/components/TrustIcon";
 import { useClientShuffle } from "@/hooks/useClientShuffle";
 import { trustBadges } from "@/lib/products";
@@ -114,6 +115,8 @@ function HeroProductsCarousel({
   }[];
   configHydrated: boolean;
 }) {
+  const { enabled: holiday } = useHolidayTheme();
+  const frame = holiday ? "holiday-hero-frame" : "";
   const slides = useMemo(() => {
     if (!configHydrated) return [];
     const fromConfig = customSlides
@@ -161,12 +164,16 @@ function HeroProductsCarousel({
 
   if (!configHydrated || !slidesReady) {
     return (
-      <div className="relative h-[250px] w-full overflow-hidden rounded-2xl border border-border-soft bg-surface sm:h-[320px] md:h-[560px]" />
+      <div
+        className={`relative h-[250px] w-full overflow-hidden rounded-2xl border border-border-soft bg-surface sm:h-[320px] md:h-[560px] ${frame}`}
+      />
     );
   }
 
   return (
-    <div className="relative h-[250px] w-full overflow-hidden rounded-2xl border border-border-soft bg-surface sm:h-[320px] md:h-[560px]">
+    <div
+      className={`relative h-[250px] w-full overflow-hidden rounded-2xl border border-border-soft bg-surface sm:h-[320px] md:h-[560px] ${frame}`}
+    >
       {orderedSlides.map((slide, i) => (
         <div
           key={`${slide.slide.imageUrl}-${i}`}

@@ -278,7 +278,150 @@ a:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .wa-float-ring,
-  .wa-float-ring-delay {
+  .wa-float-ring-delay,
+  .holiday-bulb,
+  .holiday-flake {
     animation: none;
+  }
+
+  .holiday-flake {
+    display: none;
+  }
+
+  .holiday-bulb {
+    opacity: 0.92;
+  }
+}
+
+/* Navidad: luces, nieve y acentos. La nieve queda debajo del header (z-30). */
+.holiday-header {
+  border-bottom-color: color-mix(in oklch, #e4c27a 42%, var(--border));
+}
+
+.holiday-ribbon {
+  background: linear-gradient(90deg, #101820 0%, #16283a 46%, #121c28 100%);
+  box-shadow: inset 0 -1px 0 color-mix(in oklch, #e4c27a 58%, transparent);
+}
+
+.dark .holiday-ribbon {
+  background: linear-gradient(90deg, #0c141e 0%, #163044 52%, #101820 100%);
+}
+
+.holiday-wire {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklch, #9a7340 80%, transparent) 8%,
+    color-mix(in oklch, #9a7340 80%, transparent) 92%,
+    transparent
+  );
+}
+
+.dark .holiday-wire {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklch, #e4c27a 72%, transparent) 8%,
+    color-mix(in oklch, #e4c27a 72%, transparent) 92%,
+    transparent
+  );
+}
+
+.holiday-bulb {
+  box-shadow: 0 0 5px color-mix(in oklch, currentColor 75%, transparent);
+  animation: holiday-twinkle 2.8s ease-in-out infinite;
+}
+
+@keyframes holiday-twinkle {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 639px) {
+  .holiday-bulb:nth-child(n + 13) {
+    display: none;
+  }
+}
+
+.holiday-santa {
+  left: 22%;
+  top: 4px;
+  width: 24px;
+  filter: drop-shadow(0 1px 1px rgba(20, 16, 12, 0.22));
+}
+
+@media (min-width: 640px) {
+  .holiday-santa {
+    left: 24%;
+    top: 5px;
+    width: 28px;
+  }
+}
+
+@media (min-width: 768px) {
+  .holiday-santa {
+    left: 26%;
+    top: 8px;
+    width: 32px;
+  }
+}
+
+.holiday-hero-frame {
+  border-color: color-mix(in oklch, #e4c27a 50%, var(--border));
+  box-shadow: 0 16px 40px -24px color-mix(in oklch, #c9963a 55%, transparent);
+}
+
+.holiday-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  overflow: hidden;
+  pointer-events: none;
+  contain: paint;
+}
+
+.holiday-flake {
+  position: absolute;
+  top: -8px;
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--primary) 48%, white);
+  box-shadow: 0 0 0 0.5px color-mix(in oklch, var(--foreground) 14%, transparent);
+  animation-name: holiday-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.dark .holiday-flake {
+  background: color-mix(in oklch, white 86%, var(--primary));
+  box-shadow: 0 0 0 0.5px color-mix(in oklch, white 28%, transparent);
+}
+
+@keyframes holiday-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0);
+  }
+  25% {
+    transform: translate3d(calc(var(--flake-drift) * 0.35), 22vh, 0);
+  }
+  50% {
+    transform: translate3d(var(--flake-drift), 52vh, 0);
+  }
+  75% {
+    transform: translate3d(calc(var(--flake-drift) * -0.15), 80vh, 0);
+  }
+  100% {
+    transform: translate3d(calc(var(--flake-drift) * 0.55), 112vh, 0);
+  }
+}
+
+@media (max-width: 767px) {
+  .holiday-flake:nth-child(n + 13) {
+    display: none;
   }
 }
