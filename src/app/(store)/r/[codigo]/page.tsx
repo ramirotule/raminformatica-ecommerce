@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { InvitadoClient } from "./InvitadoClient";
 
 export const metadata: Metadata = {
-  title: "Te invitaron a RAM Informatica",
-  description: "Sumate a la comunidad de RAM Informática y ayudá a tu amigo a ganar premios.",
+  title: "Te invitaron",
+  description:
+    "Sumate a la comunidad de RAM Informática y ayudá a tu amigo a ganar premios.",
 };
 
 // PROTOTIPO — landing del amigo invitado. En el MVP el código se resuelve contra la base.

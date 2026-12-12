@@ -1,12 +1,16 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { getSupabaseAnonKey, getSupabaseUrl } from "./env";
+import { getSupabaseAnonKey, getSupabaseUrl, hasSupabasePublicEnv } from "./env";
 
 /**
  * Refreshes the Auth session cookies on each matched request.
  * Does not redirect — the store stays public; protect routes explicitly later.
  */
 export async function updateSession(request: NextRequest) {
+  if (!hasSupabasePublicEnv()) {
+    return NextResponse.next({ request });
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(getSupabaseUrl(), getSupabaseAnonKey(), {

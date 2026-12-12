@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ReferidosLanding } from "./ReferidosLanding";
 
 export const metadata: Metadata = {
-  title: "Ayudanos a crecer — RAM Informatica",
+  title: "Ayudanos a crecer",
   description:
     "Invitá a tus amigos a la comunidad de RAM Informática y participá por premios tecnológicos.",
 };

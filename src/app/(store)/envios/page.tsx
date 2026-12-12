@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { socialMetadata } from "@/lib/seo/site";
 
-export const metadata: Metadata = {
-  title: "Envios — RAM Informatica",
+export const metadata: Metadata = socialMetadata({
+  title: "Envíos",
   description:
-    "Informacion sobre envios: a cargo del comprador. RAM Informatica no se responsabiliza por perdida o rotura durante el transporte.",
-};
+    "Información sobre envíos: a cargo del comprador. RAM Informática no se responsabiliza por pérdida o rotura durante el transporte.",
+  canonical: "/envios",
+});
 
 export default function EnviosPage() {
   return (

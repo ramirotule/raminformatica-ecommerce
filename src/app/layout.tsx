@@ -6,6 +6,12 @@ import { ScrollToTop } from "@/components/ScrollToTop";
 import { SupabaseBootstrap } from "@/components/SupabaseBootstrap";
 import { ThemeFavicon } from "@/components/ThemeFavicon";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import {
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_TITLE,
+  SITE_URL,
+} from "@/lib/seo/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -24,9 +30,50 @@ const umamiScriptUrl =
   "https://cloud.umami.is/script.js";
 
 export const metadata: Metadata = {
-  title: "RAM Informatica — Tecnologia al mejor precio",
-  description:
-    "MacBooks, iPhone, Xiaomi, Motorola, drones, TVs y más. Precios claros y buena atención.",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: SITE_TITLE,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  authors: [{ name: SITE_NAME, url: SITE_URL }],
+  alternates: {
+    canonical: "./",
+  },
+  openGraph: {
+    type: "website",
+    locale: "es_AR",
+    url: "./",
+    siteName: SITE_NAME,
+    title: {
+      default: SITE_TITLE,
+      template: `%s | ${SITE_NAME}`,
+    },
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: "/nosotros/logo-ram-2026.jpg",
+        alt: "RAM Informática",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: {
+      default: SITE_TITLE,
+      template: `%s | ${SITE_NAME}`,
+    },
+    description: SITE_DESCRIPTION,
+    images: ["/nosotros/logo-ram-2026.jpg"],
+  },
+  verification: {
+    google: "I1RxZWpJ4BxyENDEw98DQALpk3bGEl3u9oWkAqwrpQU",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
   icons: {
     icon: [
       { url: "/favicon/favicon-light.png", type: "image/png" },
@@ -53,7 +100,7 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="es"
+      lang="es-AR"
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >

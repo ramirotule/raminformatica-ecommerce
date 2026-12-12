@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { MarcasClient } from "./MarcasClient";
+import { socialMetadata } from "@/lib/seo/site";
 
-export const metadata: Metadata = {
-  title: "Marcas — RAM Informatica",
+export const metadata: Metadata = socialMetadata({
+  title: "Marcas",
   description:
-    "Explora las marcas del catalogo RAM Informatica y filtra productos por marca.",
-};
+    "Explorá las marcas del catálogo de RAM Informática y filtrá productos por marca.",
+  canonical: "/marcas",
+});
 
 export default function MarcasPage() {
   return <MarcasClient />;

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { catalogPath } from "@/lib/catalog/urls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { useClientShuffle } from "@/hooks/useClientShuffle";
@@ -13,7 +13,6 @@ const SPEED = 42;
 const DRAG_THRESHOLD = 8;
 
 export function CategoryCarousel() {
-  const router = useRouter();
   const storeCategories = useCategoriesStore((s) => s.categories);
 
   const baseItems = useMemo(() => {
@@ -148,10 +147,6 @@ export function CategoryCarousel() {
     d.dragging = false;
   };
 
-  const goToCategory = (id: string) => {
-    router.push(`/catalogo?categoria=${encodeURIComponent(id)}`);
-  };
-
   if (items.length === 0) return null;
 
   return (
@@ -179,17 +174,14 @@ export function CategoryCarousel() {
           {track.map((cat, i) => (
             <Link
               key={`${cat.id}-${i}`}
-              href={`/catalogo?categoria=${encodeURIComponent(cat.id)}`}
+              href={catalogPath(cat.id)}
               data-cat-card
               draggable={false}
               onClick={(e) => {
                 if (dragRef.current.suppressClick) {
                   e.preventDefault();
                   dragRef.current.suppressClick = false;
-                  return;
                 }
-                e.preventDefault();
-                goToCategory(cat.id);
               }}
               className="flex w-[118px] shrink-0 cursor-pointer flex-col items-center gap-2.5 rounded-xl border border-border bg-surface px-2 py-[18px] no-underline transition-colors hover:border-muted-soft hover:bg-accent-soft hover:!no-underline sm:w-[132px]"
             >
