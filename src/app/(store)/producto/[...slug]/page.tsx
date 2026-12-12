@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ColorSwatches } from "@/components/ColorSwatches";
 import { ProductCard } from "@/components/ProductCard";
 import { ProductGallery } from "@/components/ProductGallery";
@@ -10,12 +10,15 @@ import { QuantitySelector } from "@/components/QuantitySelector";
 import { ShareButton } from "@/components/ShareButton";
 import { ArsPrice } from "@/components/ArsPrice";
 import { FinancingSimulator } from "@/components/FinancingSimulator";
+import { SantaSleighFlight } from "@/components/holiday/SantaSleighFlight";
+import { useHolidayTheme } from "@/components/holiday/HolidayProvider";
 import { productMeta, starsFor } from "@/lib/format";
 import { trackEvent } from "@/lib/analytics";
 import { toRichTextHtml } from "@/lib/rich-text";
 import {
   getRelatedProducts,
   productHref,
+  productImages,
   productSpecs,
   reviewsData,
 } from "@/lib/products";
@@ -48,6 +51,9 @@ export default function ProductoPage() {
   const product = products.find((p) => p.id === Number(idFromUrl));
   const [qty, setQty] = useState(1);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
+  const [sleighRun, setSleighRun] = useState(0);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const { enabled: holiday } = useHolidayTheme();
   const addItem = useCartStore((s) => s.addItem);
   const resetCheckout = useCheckoutStore((s) => s.resetCheckout);
 
@@ -145,6 +151,7 @@ export default function ProductoPage() {
       unit_price: product.price,
     });
     void addItem(product.id, qty);
+    if (holiday) setSleighRun((run) => run + 1);
   };
   const onBuyNow = () => {
     trackEvent("buy_now_click", {
@@ -269,6 +276,7 @@ export default function ProductoPage() {
               </div>
               <div className="mb-3.5 flex flex-wrap items-center gap-3">
                 <button
+                  ref={addButtonRef}
                   type="button"
                   onClick={onAddToCart}
                   className="cursor-pointer rounded-[9px] border-none bg-primary-soft px-5 py-3 text-[14px] font-bold text-primary-dark"
@@ -373,12 +381,24 @@ export default function ProductoPage() {
           <h3 className="mt-8 mb-[18px] text-lg font-bold">
             También te puede interesar
           </h3>
-          <div className="grid grid-cols-2 gap-[18px] lg:grid-cols-4">
+          <div
+            className={`grid grid-cols-2 gap-[18px] lg:grid-cols-4 ${
+              holiday ? "pt-3 pr-1" : ""
+            }`}
+          >
             {related.map((p) => (
               <ProductCard key={p.id} product={p} variant="compact" />
             ))}
           </div>
         </div>
+      )}
+
+      {holiday && sleighRun > 0 && (
+        <SantaSleighFlight
+          key={sleighRun}
+          originRef={addButtonRef}
+          imageUrl={productImages(product)[0] ?? null}
+        />
       )}
 
       {simulatorOpen && (

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ComboSelect } from "@/components/ComboSelect";
 import { PriceRangeBar } from "@/components/PriceRangeBar";
 import { ProductCard } from "@/components/ProductCard";
+import { useHolidayTheme } from "@/components/holiday/HolidayProvider";
 import { convertAmount, useCurrency } from "@/hooks/useCurrency";
 import {
   categoryLabels,
@@ -33,6 +34,7 @@ const SORT_OPTIONS: { value: SortOption; label: string }[] = [
 const PAGE_SIZE = 8;
 
 export default function CatalogoClient() {
+  const { enabled: holiday } = useHolidayTheme();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { currency, storeCurrency, blueVenta } = useCurrency();
@@ -566,7 +568,11 @@ export default function CatalogoClient() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 gap-[18px] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div
+                className={`grid grid-cols-1 gap-[18px] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${
+                  holiday ? "pt-3 pr-1" : ""
+                }`}
+              >
                 {pageItems.map((p) => (
                   <ProductCard key={p.id} product={p} />
                 ))}

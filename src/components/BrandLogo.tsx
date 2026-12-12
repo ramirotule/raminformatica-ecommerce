@@ -4,10 +4,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
+import { SantaHat } from "@/components/holiday/SantaHat";
 
 type Props = {
   size?: "xs" | "sm" | "md" | "lg";
   className?: string;
+  /** Gorrito sobre el wordmark. Solo el header de la vidriera lo activa. */
+  festive?: boolean;
 };
 
 const sizes = {
@@ -23,7 +26,7 @@ const sizes = {
   lg: { width: 180, height: 180, className: "h-36 w-36" },
 };
 
-export function BrandLogo({ size = "md", className = "" }: Props) {
+export function BrandLogo({ size = "md", className = "", festive = false }: Props) {
   const { resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -36,7 +39,9 @@ export function BrandLogo({ size = "md", className = "" }: Props) {
   return (
     <Link
       href="/"
-      className={`inline-flex shrink-0 items-center no-underline hover:!no-underline ${className}`}
+      className={`relative inline-flex shrink-0 items-center no-underline hover:!no-underline ${
+        festive ? "z-20" : ""
+      } ${className}`}
       aria-label="RAM Informática — Inicio"
     >
       <Image
@@ -47,6 +52,7 @@ export function BrandLogo({ size = "md", className = "" }: Props) {
         className={`${dim.className} object-contain`}
         priority
       />
+      {festive && size === "md" ? <SantaHat /> : null}
     </Link>
   );
 }

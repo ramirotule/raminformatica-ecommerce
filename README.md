@@ -30,6 +30,7 @@ Ver `.env.example`:
 - `DATABASE_URL` / `DIRECT_URL` (opcional)
 - `NEXT_PUBLIC_UMAMI_WEBSITE_ID` (opcional, activa analytics de Umami)
 - `NEXT_PUBLIC_UMAMI_SCRIPT_URL` (opcional, por defecto `https://cloud.umami.is/script.js`)
+- `NEXT_PUBLIC_CHRISTMAS_THEME` (opcional). Vacío: la vidriera se decora del 1 de diciembre al 6 de enero (hora Argentina). `1`/`true`/`on` lo enciende; `0`/`false`/`off` lo apaga. El mismo corte está en `CHRISTMAS_THEME_ENABLED` dentro de `src/config/seasonal.ts`. `/admin` no se decora.
 - `SUPPLIER_INGEST_SECRET` (opcional, solo servidor). Si está definido, `POST /api/admin/supplier-prices/ingest` y `GET /api/admin/supplier-prices` aceptan `Authorization: Bearer <secreto>` además de la sesión admin. No lo expongas en el cliente ni uses el prefijo `NEXT_PUBLIC_`.
 
 ## Precios proveedores
