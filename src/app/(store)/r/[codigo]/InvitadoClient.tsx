@@ -3,7 +3,14 @@
 // PROTOTIPO — landing del amigo invitado + validación por DM (datos ficticios).
 import Link from "next/link";
 import { useState } from "react";
-import { IG_PROFILE_URL, IG_USERNAME, campaign, igDmLink } from "../../referidos/_prototipo/data";
+import {
+  IG_PROFILE_URL,
+  IG_USERNAME,
+  TIKTOK_PROFILE_URL,
+  TIKTOK_USERNAME,
+  campaign,
+  igDmLink,
+} from "../../referidos/_prototipo/data";
 import {
   Card,
   InstagramIcon,
@@ -11,6 +18,7 @@ import {
   PrototypeBar,
   SecondaryButton,
   Spinner,
+  TikTokIcon,
 } from "../../referidos/_prototipo/ui";
 
 type Outcome = "validado" | "no_sigue" | "ya_seguia" | "duplicado" | "error";
@@ -63,11 +71,12 @@ export function InvitadoClient({
                 {inviter} te invitó
               </p>
               <h1 className="mb-2 text-[28px] leading-[1.05] font-extrabold tracking-tight">
-                Sumate a la comunidad de RAM Informática
+                Sumate y ayudá a {inviter} a sumar una chance
               </h1>
               <p className="text-[14.5px] leading-snug text-white/80">
-                Ofertas, lanzamientos y sorteos de tecnología en Santa Rosa. Seguinos
-                y ayudá a {inviter} a ganar premios. Te lleva 30 segundos.
+                Estamos sorteando un {campaign.prize} ({campaign.prizeSpec}). Si nos
+                seguís, {inviter} suma +1 chance. Si te anotás vos, Instagram y TikTok
+                juntos te dan doble chance. Te lleva un minuto.
               </p>
             </div>
           </section>
@@ -78,20 +87,27 @@ export function InvitadoClient({
               <Card className={followed ? "border-success" : ""}>
                 <StepHeader n={1} done={followed} title={`Seguí a @${IG_USERNAME}`} />
                 <p className="mb-3 text-[13.5px] text-body-text">
-                  Se abre nuestro perfil en Instagram. Tocá <strong className="text-foreground">Seguir</strong> y volvé acá.
+                  Seguí el perfil en Instagram y en TikTok. Con que nos sigas en una red,{" "}
+                  {inviter} suma 1 chance. Si seguís las dos y después te anotás, tu chance es doble.
                 </p>
-                <PrimaryButton href={IG_PROFILE_URL} external onClick={() => setFollowed(true)}>
-                  <InstagramIcon /> {followed ? "Abrir perfil de nuevo" : "Seguir en Instagram"}
-                </PrimaryButton>
+                <div className="flex flex-col gap-2">
+                  <PrimaryButton href={IG_PROFILE_URL} external onClick={() => setFollowed(true)}>
+                    <InstagramIcon /> {followed ? "Abrir Instagram de nuevo" : "Seguir en Instagram"}
+                  </PrimaryButton>
+                  <SecondaryButton href={TIKTOK_PROFILE_URL} external onClick={() => setFollowed(true)}>
+                    <TikTokIcon /> Seguir en TikTok
+                  </SecondaryButton>
+                </div>
+                <p className="mt-2 text-center text-[12px] text-muted">@{TIKTOK_USERNAME} en las dos redes.</p>
               </Card>
 
               {/* PASO 2 */}
               <Card className={followed ? "" : "opacity-60"}>
                 <StepHeader n={2} done={false} title="Validá con un mensaje" />
                 <p className="mb-3 text-[13.5px] text-body-text">
-                  Se abre un chat con nosotros con el mensaje ya listo. Solo tocá{" "}
+                  Se abre un chat de Instagram con el mensaje ya listo. Solo tocá{" "}
                   <strong className="text-foreground">Enviar</strong>. Así confirmamos tu cuenta
-                  sin pedirte ningún dato.
+                  sin pedirte la contraseña. TikTok no tiene ese mensaje: alcanza con seguir el perfil.
                 </p>
                 <PrimaryButton href={igDmLink(REF)} external onClick={startValidation}>
                   <InstagramIcon /> Enviar mensaje de validación
@@ -125,7 +141,7 @@ export function InvitadoClient({
               icon="🎉"
               tone="success"
               title="¡Listo, ya sos parte!"
-              body={`Validamos tu cuenta. ${inviter} sumó 1 punto gracias a vos.`}
+              body={`Validamos tu cuenta. ${inviter} sumó 1 chance para el ${campaign.prize}. Si querés la tuya, anotá Instagram y TikTok: las dos juntas son doble chance.`}
             >
               <PrimaryButton href="/referidos#registro">Yo también quiero participar</PrimaryButton>
               <SecondaryButton href="/catalogo">Ver productos</SecondaryButton>
@@ -137,7 +153,7 @@ export function InvitadoClient({
               icon="👀"
               tone="warning"
               title="Todavía no nos seguís"
-              body={`Recibimos tu mensaje, pero Instagram nos dice que aún no seguís a @${IG_USERNAME}. Seguinos y respondé "LISTO" en el chat.`}
+              body={`Recibimos tu mensaje, pero Instagram nos dice que aún no seguís a @${IG_USERNAME}. Seguinos ahí (y en TikTok, si todavía no lo hiciste) y respondé LISTO en el chat.`}
             >
               <PrimaryButton href={IG_PROFILE_URL} external onClick={() => setPhase("validado")}>
                 <InstagramIcon /> Seguir y reintentar
@@ -149,7 +165,7 @@ export function InvitadoClient({
             <ResultCard
               icon="💙"
               title="¡Ya eras parte de la comunidad!"
-              body={`Gracias por seguirnos desde antes. Como ya nos seguías antes del ${campaign.startsAt}, esta invitación no suma punto, pero podés participar vos mismo.`}
+              body={`Gracias por seguirnos desde antes. Como ya nos seguías antes de abrir esta invitación, no le suma una chance a ${inviter}. Igual podés anotarte: Instagram y TikTok juntos te dan doble chance para el ${campaign.prize}.`}
             >
               <PrimaryButton href="/referidos#registro">Quiero participar</PrimaryButton>
             </ResultCard>
@@ -159,7 +175,7 @@ export function InvitadoClient({
             <ResultCard
               icon="↩️"
               title="Tu cuenta ya fue validada"
-              body="Esta cuenta de Instagram ya se registró con otra invitación. Cada cuenta cuenta una sola vez."
+              body="Esta cuenta ya se registró con otra invitación. Cada cuenta suma una sola vez, en Instagram y en TikTok."
             >
               <PrimaryButton href="/referidos#registro">Participar yo también</PrimaryButton>
             </ResultCard>
@@ -254,7 +270,10 @@ function FinishedState() {
         <PrimaryButton href={IG_PROFILE_URL} external>
           <InstagramIcon /> Seguir en Instagram
         </PrimaryButton>
-        <SecondaryButton href="/referidos/ranking">Ver resultados</SecondaryButton>
+        <SecondaryButton href={TIKTOK_PROFILE_URL} external>
+          <TikTokIcon /> Seguir en TikTok
+        </SecondaryButton>
+        <SecondaryButton href="/referidos/ranking">Ver chances</SecondaryButton>
       </div>
     </Card>
   );

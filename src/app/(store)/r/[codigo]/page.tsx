@@ -4,7 +4,7 @@ import { InvitadoClient } from "./InvitadoClient";
 export const metadata: Metadata = {
   title: "Te invitaron",
   description:
-    "Sumate a la comunidad de RAM Informática y ayudá a tu amigo a ganar premios.",
+    "Seguí a RAM Informática en Instagram y TikTok y sumale una chance a quien te invitó para el sorteo del Motorola Razr 60.",
 };
 
 // PROTOTIPO — landing del amigo invitado. En el MVP el código se resuelve contra la base.

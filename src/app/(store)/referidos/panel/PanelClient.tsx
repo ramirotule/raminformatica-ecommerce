@@ -3,7 +3,7 @@
 // PROTOTIPO — panel personal del participante (datos ficticios).
 import Link from "next/link";
 import { useState } from "react";
-import { campaign, me, myReferrals, ranking, shareText } from "../_prototipo/data";
+import { campaign, me, myReferrals, participationChances, shareText } from "../_prototipo/data";
 import { Card, Eyebrow, PrototypeBar, Stat, StatusPill } from "../_prototipo/ui";
 
 const SITE = "https://raminformatica.com.ar";
@@ -12,8 +12,11 @@ export function PanelClient() {
   const link = `${SITE}/r/${me.code}`;
   const [copied, setCopied] = useState(false);
   const s = me.stats;
-  const next = ranking[s.position - 2];
-  const gap = next ? next.approved - s.approved + 1 : 0;
+  const chances = participationChances({
+    followsInstagram: me.followsInstagram,
+    followsTikTok: me.followsTikTok,
+    approvedReferrals: s.approved,
+  });
 
   async function copy() {
     try {
@@ -48,7 +51,11 @@ export function PanelClient() {
             Hola, {me.name} 👋
           </h1>
           <p className="text-[13.5px] text-muted">
-            Instagram vinculado: <strong className="text-foreground">{me.instagram}</strong> · Cierra el {campaign.endsAt}
+            Instagram: <strong className="text-foreground">{me.instagram}</strong>
+            {" · "}
+            TikTok: <strong className="text-foreground">{me.tiktok}</strong>
+            {" · "}
+            Sorteo {campaign.drawLabel}
           </p>
         </div>
       </header>
@@ -82,25 +89,23 @@ export function PanelClient() {
           <ShareBtn onClick={nativeShare} label="Más opciones" />
         </div>
         <p className="mt-2 text-[11.5px] text-muted">
-          Para historias de Instagram: copiá el link y usá el sticker &quot;Enlace&quot;.
+          Para historias de Instagram o TikTok: copiá el link y usá el sticker de enlace.
         </p>
       </Card>
 
       {/* STATS */}
       <section className="mt-5">
         <div className="grid grid-cols-2 gap-2 md:grid-cols-5 md:gap-3">
-          <Stat label="Puntos" value={s.approved} hint="Amigos aprobados" highlight />
-          <Stat label="Posición" value={`#${s.position}`} hint={`de ${s.totalParticipants}`} />
+          <Stat label="Chances" value={chances} hint="Redes + referidos" highlight />
+          <Stat label="Referidos" value={s.approved} hint="Nos siguen y validaron" />
           <Stat label="Pendientes" value={s.pending} hint="Falta que validen" />
-          <Stat label="Iniciaron" value={s.started} hint="Abrieron validación" />
-          <Stat label="Visitas al link" value={s.visits} hint="No suman puntos" />
+          <Stat label="Iniciaron" value={s.started} hint="Abrieron tu link" />
+          <Stat label="Visitas al link" value={s.visits} hint="No suman chances" />
         </div>
-        {gap > 0 && next && (
-          <p className="mt-3 rounded-xl bg-accent-soft px-3 py-2 text-[13px] text-body-text">
-            🔥 Te faltan <strong className="text-foreground">{gap} amigos</strong> para pasar a{" "}
-            {next.alias} y quedar #{next.position}.
-          </p>
-        )}
+        <p className="mt-3 rounded-xl bg-accent-soft px-3 py-2 text-[13px] text-body-text">
+          Instagram y TikTok suman 2 chances. Cada referido que nos sigue suma 1, sin tope.
+          Hoy llevás <strong className="text-foreground">{chances} chances</strong> para el {campaign.prize}.
+        </p>
       </section>
 
       <div className="mt-5 grid gap-4 md:grid-cols-[1.4fr_1fr]">
@@ -113,7 +118,7 @@ export function PanelClient() {
                 <div className="min-w-0">
                   <p className="truncate text-[14px] font-semibold">{r.handle}</p>
                   <p className="text-[12px] text-muted">
-                    {r.date}
+                    {r.network} · {r.date}
                     {r.reason ? ` · ${r.reason}` : ""}
                   </p>
                 </div>
@@ -129,9 +134,10 @@ export function PanelClient() {
         {/* AYUDA */}
         <div className="flex flex-col gap-4">
           <Card>
-            <h2 className="mb-2 text-[16px] font-bold">¿Qué cuenta como punto?</h2>
+            <h2 className="mb-2 text-[16px] font-bold">¿Qué suma una chance?</h2>
             <ul className="space-y-1.5 text-[13px] text-body-text">
-              <li>✅ Amigo que <strong className="text-foreground">no nos seguía</strong>, nos sigue y valida por DM.</li>
+              <li>✅ Seguirnos en Instagram y en TikTok: 1 chance por red. Las dos son doble chance.</li>
+              <li>✅ Amigo que <strong className="text-foreground">no nos seguía</strong>, nos sigue y valida. +1 por persona, sin límite.</li>
               <li>⏳ Pendiente: abrió tu link pero todavía no validó o no nos sigue.</li>
               <li>❌ No suma: ya nos seguía, ya lo refirió otro o es una cuenta sospechosa.</li>
             </ul>
@@ -139,11 +145,9 @@ export function PanelClient() {
           <Card>
             <h2 className="mb-1 text-[16px] font-bold">Sorteo</h2>
             <p className="text-[13px] text-body-text">
-              {s.approved > 0 ? (
-                <>✅ Ya participás del sorteo del <strong className="text-foreground">{campaign.prizes[2].prize}</strong>.</>
-              ) : (
-                <>Conseguí 1 amigo validado para entrar al sorteo.</>
-              )}
+              Todas tus chances entran al sorteo del{" "}
+              <strong className="text-foreground">{campaign.prize}</strong> ({campaign.prizeSpec}).
+              Es el {campaign.drawLabel.toLowerCase()}, por YouTube en vivo. No hace falta comprar.
             </p>
             <Link href="/referidos#premios" className="mt-2 inline-block text-[13px] font-semibold text-primary">
               Ver premios →

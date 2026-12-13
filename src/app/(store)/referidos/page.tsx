@@ -1,10 +1,29 @@
 import type { Metadata } from "next";
+import { SITE_NAME } from "@/lib/seo/site";
+import { isDrawOver } from "./_prototipo/data";
 import { ReferidosLanding } from "./ReferidosLanding";
 
+const title = "Sorteo Motorola Razr 60";
+const description =
+  "Participá por un Motorola Razr 60 (12 GB RAM / 512 GB). Seguí a RAM Informática en Instagram y TikTok: las dos redes dan doble chance. Sorteo el 31/12/2026 a las 22:00 por YouTube. Sin obligación de compra.";
+
 export const metadata: Metadata = {
-  title: "Ayudanos a crecer",
-  description:
-    "Invitá a tus amigos a la comunidad de RAM Informática y participá por premios tecnológicos.",
+  title,
+  description,
+  openGraph: {
+    title,
+    description,
+    type: "website",
+    locale: "es_AR",
+    siteName: SITE_NAME,
+    images: [{ url: "/nosotros/logo-ram-2026.jpg", alt: SITE_NAME }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
+    images: ["/nosotros/logo-ram-2026.jpg"],
+  },
 };
 
 export default async function ReferidosPage({
@@ -13,5 +32,5 @@ export default async function ReferidosPage({
   searchParams: Promise<{ estado?: string }>;
 }) {
   const { estado } = await searchParams;
-  return <ReferidosLanding finished={estado === "finalizada"} />;
+  return <ReferidosLanding finished={estado === "finalizada" || isDrawOver()} />;
 }
