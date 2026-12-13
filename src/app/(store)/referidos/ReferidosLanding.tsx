@@ -1,9 +1,8 @@
 "use client";
 
-// Landing de la campaña vigente. El registro todavía no persiste: ver data.ts.
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import type { LeaderRow } from "@/lib/giveaway/rules";
 import {
   IG_PROFILE_URL,
   IG_USERNAME,
@@ -12,31 +11,24 @@ import {
   YOUTUBE_LIVE_URL,
   campaign,
   countdownParts,
-  formatHandle,
-  igDmLink,
-  isHandle,
-  participationChances,
-  ranking,
 } from "./_prototipo/data";
-import {
-  Card,
-  Eyebrow,
-  InstagramIcon,
-  PrimaryButton,
-  PrototypeBar,
-  SecondaryButton,
-  Spinner,
-  TikTokIcon,
-} from "./_prototipo/ui";
+import { Card, Eyebrow, PrimaryButton } from "./_prototipo/ui";
 
-export function ReferidosLanding({ finished: previewFinished }: { finished: boolean }) {
+export function ReferidosLanding({
+  finished: previewFinished,
+  signedIn,
+  board,
+}: {
+  finished: boolean;
+  signedIn: boolean;
+  board: LeaderRow[];
+}) {
   const tick = useCountdown();
   const finished = previewFinished || tick?.done === true;
+  const panelHref = signedIn ? "/referidos/panel" : "/cuenta?next=/referidos/panel";
 
   return (
     <div className="mx-auto max-w-[960px] pb-12">
-      <PrototypeBar current="/referidos" />
-
       <section className="relative mt-5 overflow-hidden rounded-3xl bg-[oklch(18%_0.03_258)] px-5 py-8 text-white md:px-10 md:py-12">
         <div
           aria-hidden
@@ -74,7 +66,7 @@ export function ReferidosLanding({ finished: previewFinished }: { finished: bool
             <div className="flex flex-col gap-2 sm:flex-row">
               <PrimaryButton href="#registro">Quiero participar</PrimaryButton>
               <Link
-                href="/referidos/panel"
+                href={panelHref}
                 className="inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-white/25 px-5 text-[14px] font-semibold !text-white hover:bg-white/10 hover:no-underline"
               >
                 Ya participo · ver mi panel
@@ -106,8 +98,8 @@ export function ReferidosLanding({ finished: previewFinished }: { finished: bool
         <ol className="grid gap-3 md:grid-cols-3">
           {[
             {
-              t: "Registrate",
-              d: "Dejá tu nombre, tu WhatsApp y tus usuarios de Instagram y TikTok. Te damos un link personal.",
+              t: "Entrá con tu cuenta",
+              d: "Iniciá sesión o creá una cuenta de RAM Informática. Ahí te damos tu link personal.",
             },
             {
               t: "Seguí las dos redes",
@@ -178,7 +170,7 @@ export function ReferidosLanding({ finished: previewFinished }: { finished: bool
               <a href={IG_PROFILE_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary">
                 @{IG_USERNAME}
               </a>
-              .
+              . Cuenta cuando el mensaje de Instagram confirma que nos seguís.
             </p>
           </Card>
           <Card>
@@ -189,7 +181,7 @@ export function ReferidosLanding({ finished: previewFinished }: { finished: bool
               <a href={TIKTOK_PROFILE_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary">
                 @{TIKTOK_USERNAME}
               </a>
-              . Las dos redes juntas son doble chance.
+              . Las dos redes juntas son doble chance, cuando confirmamos el seguimiento.
             </p>
           </Card>
           <Card>
@@ -200,19 +192,19 @@ export function ReferidosLanding({ finished: previewFinished }: { finished: bool
             </p>
           </Card>
         </div>
-        {ranking.length === 0 ? (
+        {board.length === 0 ? (
           <Card className="mt-3">
-            <p className="text-[14px] font-bold">Todavía no hay participantes validados</p>
+            <p className="text-[14px] font-bold">Todavía no hay participantes con chances</p>
             <p className="mt-1 text-[13.5px] leading-snug text-body-text">
               {finished
-                ? "El tablero no usa nombres de ejemplo. No quedaron participantes validados para mostrar."
-                : "El tablero no usa nombres de ejemplo. Cuando alguien se anote y confirmemos que nos sigue, sus chances reales van a aparecer acá."}
+                ? "No quedaron participaciones validadas para mostrar."
+                : "Cuando alguien valide Instagram o TikTok, o sume un referido validado, sus chances aparecen acá. Solo el nombre público y la cantidad."}
             </p>
           </Card>
         ) : (
           <div className="mt-3 grid grid-cols-3 gap-2 md:gap-3">
-            {ranking.slice(0, 3).map((row) => (
-              <Card key={row.alias} className="text-center">
+            {board.slice(0, 3).map((row, index) => (
+              <Card key={`${row.alias}-${index}`} className="text-center">
                 <p className="truncate text-[13.5px] font-bold">{row.alias}</p>
                 <p className="text-[12px] text-muted">
                   <span className="font-bold text-foreground tabular-nums">{row.chances}</span> chances
@@ -223,7 +215,24 @@ export function ReferidosLanding({ finished: previewFinished }: { finished: bool
         )}
       </section>
 
-      {!finished && <Registro />}
+      {!finished && (
+        <section className="mt-8 scroll-mt-24" id="registro">
+          <Eyebrow>Participar</Eyebrow>
+          <h2 className="mb-4 text-[22px] font-bold tracking-tight md:text-[26px]">
+            Entrá para obtener tu link.
+          </h2>
+          <Card className="mx-auto max-w-[30rem]">
+            <p className="mb-4 text-[14px] leading-snug text-body-text">
+              El panel es personal: iniciá sesión con la misma cuenta de la tienda.
+              Ahí cargás Instagram y TikTok, ves tus chances y compartís tu link.
+              Si llegaste con el link de alguien, se lo acreditamos al entrar.
+            </p>
+            <PrimaryButton href={panelHref}>
+              {signedIn ? "Ir a mi panel" : "Iniciar sesión para participar"}
+            </PrimaryButton>
+          </Card>
+        </section>
+      )}
 
       <section className="mt-8" id="bases">
         <Eyebrow>Bases y condiciones (resumen)</Eyebrow>
@@ -239,7 +248,7 @@ export function ReferidosLanding({ finished: previewFinished }: { finished: bool
               (100 referidos que nos siguen son 100 chances extra).
             </li>
             <li>
-              Cada cuenta participa una sola vez. No vale autorreferirte. Si la persona ya nos seguía antes de abrir tu link, esa invitación no suma chance.
+              Cada cuenta participa una sola vez. No vale autorreferirte. Un referido suma cuando esa persona valida que nos sigue.
             </li>
             <li>Antes de entregar el premio revisamos que los seguidores sigan activos. Se anulan cuentas falsas o que dejaron de seguir.</li>
             <li>
@@ -329,234 +338,4 @@ function useCountdown() {
   }, []);
   if (now === null) return null;
   return countdownParts(now);
-}
-
-const inputClass =
-  "w-full min-h-12 rounded-xl border border-border bg-surface px-3.5 text-[16px] text-foreground outline-none placeholder:text-muted-soft focus:border-primary";
-
-type RegStep = "form" | "vincular" | "esperando" | "listo";
-
-function Registro() {
-  const router = useRouter();
-  const [step, setStep] = useState<RegStep>("form");
-  const [name, setName] = useState("");
-  const [whatsapp, setWhatsapp] = useState("");
-  const [instagram, setInstagram] = useState("");
-  const [tiktok, setTiktok] = useState("");
-  const [accepted, setAccepted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (name.trim().length < 2) return setError("Ingresá tu nombre.");
-    if (whatsapp.replace(/\D/g, "").length < 8) return setError("Ingresá un WhatsApp válido.");
-    if (!isHandle(instagram)) return setError("Ingresá tu usuario de Instagram, sin la contraseña.");
-    if (tiktok.trim() && !isHandle(tiktok)) return setError("Revisá el usuario de TikTok. Si no tenés, dejalo vacío.");
-    if (!accepted) return setError("Tenés que aceptar las bases.");
-    setError(null);
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setStep("vincular");
-    }, 700);
-  }
-
-  function openDm() {
-    setStep("esperando");
-    // El spike de Instagram no persiste el DM. Esta espera solo muestra el flujo.
-    setTimeout(() => setStep("listo"), 2500);
-  }
-
-  const igHandle = formatHandle(instagram);
-  const ttHandle = formatHandle(tiktok);
-  const startingChances = participationChances({
-    followsInstagram: true,
-    followsTikTok: Boolean(ttHandle),
-    approvedReferrals: 0,
-  });
-
-  return (
-    <section className="mt-8 scroll-mt-24" id="registro">
-      <Eyebrow>Registro</Eyebrow>
-      <h2 className="mb-4 text-[22px] font-bold tracking-tight md:text-[26px]">
-        Sumate y obtené tu link.
-      </h2>
-
-      <Card className="mx-auto max-w-[30rem]">
-        <Steps current={step === "form" ? 0 : step === "listo" ? 2 : 1} />
-
-        {step === "form" && (
-          <form onSubmit={submit} className="mt-4 flex flex-col gap-3" noValidate>
-            <Field label="Nombre" hint="Así te avisamos si ganás.">
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className={inputClass}
-                placeholder="Tu nombre"
-                autoComplete="given-name"
-              />
-            </Field>
-            <Field label="WhatsApp" hint="Solo para avisarte si ganás y para que compartas tu link.">
-              <input
-                value={whatsapp}
-                onChange={(e) => setWhatsapp(e.target.value)}
-                className={inputClass}
-                placeholder="2954 123456"
-                inputMode="tel"
-                autoComplete="tel"
-              />
-            </Field>
-            <Field label="Instagram" hint={`Tu usuario público. Después seguís a @${IG_USERNAME}.`}>
-              <input
-                value={instagram}
-                onChange={(e) => setInstagram(e.target.value)}
-                className={inputClass}
-                placeholder="@tuusuario"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </Field>
-            <Field
-              label="TikTok"
-              hint="Opcional. Si también nos seguís en TikTok, duplicás tu chance."
-            >
-              <input
-                value={tiktok}
-                onChange={(e) => setTiktok(e.target.value)}
-                className={inputClass}
-                placeholder="@tuusuario"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </Field>
-            <label className="flex items-start gap-2 text-[13px] text-body-text">
-              <input
-                type="checkbox"
-                checked={accepted}
-                onChange={(e) => setAccepted(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
-              />
-              <span>
-                Acepto las <a href="#bases" className="font-semibold text-primary">bases</a> y que RAM
-                Informática use mis datos solo para esta campaña.
-              </span>
-            </label>
-            {error && (
-              <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] font-semibold text-sale">
-                {error}
-              </p>
-            )}
-            <PrimaryButton type="submit" disabled={loading}>
-              {loading ? <><Spinner /> Creando tu link…</> : "Continuar"}
-            </PrimaryButton>
-          </form>
-        )}
-
-        {step === "vincular" && (
-          <div className="mt-4 flex flex-col gap-3">
-            <h3 className="text-[16px] font-bold">Seguí las dos redes y vinculá Instagram</h3>
-            <p className="text-[13.5px] text-body-text">
-              Seguí a <strong className="text-foreground">@{IG_USERNAME}</strong> en Instagram y en TikTok.
-              Las dos juntas son doble chance. Después enviá el mensaje de Instagram:
-              así vinculamos <strong className="text-foreground">{igHandle}</strong> sin pedirte la contraseña.
-              {ttHandle
-                ? ` Anotamos tu TikTok ${ttHandle}: si nos seguís ahí, esa chance también cuenta.`
-                : " Si dejaste TikTok vacío, sumás 1 chance. Podés seguirnos igual y completar el usuario."}
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <SecondaryButton href={IG_PROFILE_URL} external>
-                <InstagramIcon /> Seguir en Instagram
-              </SecondaryButton>
-              <SecondaryButton href={TIKTOK_PROFILE_URL} external>
-                <TikTokIcon /> Seguir en TikTok
-              </SecondaryButton>
-            </div>
-            <PrimaryButton href={igDmLink("P_7QK2M9")} external onClick={openDm}>
-              <InstagramIcon /> Abrir Instagram y enviar
-            </PrimaryButton>
-            <p className="text-center text-[12px] text-muted">
-              Código: <code className="font-mono font-bold text-foreground">P_7QK2M9</code>
-            </p>
-          </div>
-        )}
-
-        {step === "esperando" && (
-          <div className="mt-6 flex flex-col items-center gap-3 py-4 text-center">
-            <span className="text-primary"><Spinner /></span>
-            <p className="text-[15px] font-bold">Esperando tu mensaje…</p>
-            <p className="max-w-[22rem] text-[13px] text-muted">
-              Apenas recibamos el DM de Instagram te vinculamos. Si también seguiste en TikTok, esa chance queda anotada con tu usuario.
-            </p>
-            <SecondaryButton href={igDmLink("P_7QK2M9")} external className="max-w-[16rem]">
-              No se abrió Instagram
-            </SecondaryButton>
-          </div>
-        )}
-
-        {step === "listo" && (
-          <div className="mt-6 flex flex-col items-center gap-3 py-2 text-center">
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success-soft text-[22px]">✓</span>
-            <p className="text-[17px] font-bold">¡Listo, {name.trim() || "participante"}!</p>
-            <p className="text-[13.5px] text-body-text">
-              Vinculamos <strong className="text-foreground">{igHandle}</strong>
-              {ttHandle ? (
-                <> y anotamos <strong className="text-foreground">{ttHandle}</strong> en TikTok.</>
-              ) : (
-                "."
-              )}{" "}
-              Arrancás con{" "}
-              <strong className="text-foreground">
-                {startingChances} {startingChances === 1 ? "chance" : "chances"}
-              </strong>
-              . Cada referido que nos siga suma +1, sin límite.
-            </p>
-            <PrimaryButton onClick={() => router.push("/referidos/panel")}>
-              Ir a mi panel
-            </PrimaryButton>
-          </div>
-        )}
-      </Card>
-    </section>
-  );
-}
-
-function Steps({ current }: { current: number }) {
-  const labels = ["Tus datos", "Redes", "Tu link"];
-  return (
-    <ol className="flex items-center gap-2">
-      {labels.map((label, i) => (
-        <li key={label} className="flex flex-1 items-center gap-2">
-          <span
-            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${
-              i <= current ? "bg-primary !text-white" : "bg-accent-soft text-muted"
-            }`}
-          >
-            {i < current ? "✓" : i + 1}
-          </span>
-          <span className={`text-[12px] font-semibold ${i <= current ? "text-foreground" : "text-muted"}`}>
-            {label}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="text-[13px] font-semibold">{label}</span>
-      {children}
-      {hint && <span className="text-[11.5px] text-muted">{hint}</span>}
-    </label>
-  );
 }

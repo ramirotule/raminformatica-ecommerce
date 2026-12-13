@@ -1,22 +1,48 @@
 "use client";
 
-// PROTOTIPO — panel personal del participante (datos ficticios).
 import Link from "next/link";
-import { useState } from "react";
-import { campaign, me, myReferrals, participationChances, shareText } from "../_prototipo/data";
-import { Card, Eyebrow, PrototypeBar, Stat, StatusPill } from "../_prototipo/ui";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { saveGiveawayProfile } from "../actions";
+import type { PanelData } from "@/lib/giveaway/rules";
+import {
+  IG_PROFILE_URL,
+  TIKTOK_PROFILE_URL,
+  campaign,
+  igDmLink,
+  shareText,
+} from "../_prototipo/data";
+import {
+  Card,
+  Eyebrow,
+  InstagramIcon,
+  PrimaryButton,
+  SecondaryButton,
+  Stat,
+  StatusPill,
+  TikTokIcon,
+} from "../_prototipo/ui";
 
-const SITE = "https://raminformatica.com.ar";
+const inputClass =
+  "w-full min-h-12 rounded-xl border border-border bg-surface px-3.5 text-[16px] text-foreground outline-none placeholder:text-muted-soft focus:border-primary";
 
-export function PanelClient() {
-  const link = `${SITE}/r/${me.code}`;
+const when = new Intl.DateTimeFormat("es-AR", {
+  dateStyle: "short",
+  timeStyle: "short",
+  timeZone: "America/Argentina/Salta",
+});
+
+export function PanelClient({ panel }: { panel: PanelData }) {
+  const router = useRouter();
+  const [displayName, setDisplayName] = useState(panel.displayName);
+  const [instagram, setInstagram] = useState(panel.instagramHandle);
+  const [tiktok, setTiktok] = useState(panel.tiktokHandle);
+  const [whatsapp, setWhatsapp] = useState(panel.whatsapp);
   const [copied, setCopied] = useState(false);
-  const s = me.stats;
-  const chances = participationChances({
-    followsInstagram: me.followsInstagram,
-    followsTikTok: me.followsTikTok,
-    approvedReferrals: s.approved,
-  });
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const link = panel.shareUrl;
 
   async function copy() {
     try {
@@ -40,32 +66,40 @@ export function PanelClient() {
     }
   }
 
+  async function onSave(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    const result = await saveGiveawayProfile({ displayName, instagram, tiktok, whatsapp });
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setSaved(true);
+    router.refresh();
+  }
+
   return (
     <div className="mx-auto max-w-[960px] pb-12">
-      <PrototypeBar current="/referidos/panel" />
-
-      <header className="mt-5 mb-4 flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <Eyebrow>Mi panel</Eyebrow>
-          <h1 className="text-[26px] leading-tight font-bold tracking-tight md:text-[30px]">
-            Hola, {me.name} 👋
-          </h1>
-          <p className="text-[13.5px] text-muted">
-            Instagram: <strong className="text-foreground">{me.instagram}</strong>
-            {" · "}
-            TikTok: <strong className="text-foreground">{me.tiktok}</strong>
-            {" · "}
-            Sorteo {campaign.drawLabel}
-          </p>
-        </div>
+      <header className="mt-5 mb-4">
+        <Eyebrow>Mi panel</Eyebrow>
+        <h1 className="text-[26px] leading-tight font-bold tracking-tight md:text-[30px]">
+          Hola, {panel.displayName.split(" ")[0]}
+        </h1>
+        <p className="text-[13.5px] text-muted">
+          En el tablero aparecés como <strong className="text-foreground">{panel.publicName}</strong>
+          {" · "}
+          Sorteo {campaign.drawLabel}
+        </p>
       </header>
 
-      {/* LINK */}
       <Card className="border-primary bg-primary-softer">
         <p className="mb-2 text-[13px] font-semibold text-muted">Tu link personal</p>
         <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2.5">
           <span className="min-w-0 flex-1 truncate font-mono text-[14px] font-semibold">
-            {link.replace("https://", "")}
+            {link.replace(/^https?:\/\//, "")}
           </span>
           <button
             type="button"
@@ -75,72 +109,91 @@ export function PanelClient() {
             {copied ? "¡Copiado!" : "Copiar"}
           </button>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           <ShareBtn
             href={`https://wa.me/?text=${encodeURIComponent(shareText(link))}`}
             label="WhatsApp"
             className="bg-[#25D366] !text-white hover:bg-[#1fb457]"
           />
-          <ShareBtn
-            href={`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(shareText(link))}`}
-            label="Telegram"
-          />
-          <ShareBtn onClick={copy} label="Para historias" />
+          <ShareBtn onClick={copy} label="Copiar link" />
           <ShareBtn onClick={nativeShare} label="Más opciones" />
         </div>
-        <p className="mt-2 text-[11.5px] text-muted">
-          Para historias de Instagram o TikTok: copiá el link y usá el sticker de enlace.
-        </p>
       </Card>
 
-      {/* STATS */}
       <section className="mt-5">
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-5 md:gap-3">
-          <Stat label="Chances" value={chances} hint="Redes + referidos" highlight />
-          <Stat label="Referidos" value={s.approved} hint="Nos siguen y validaron" />
-          <Stat label="Pendientes" value={s.pending} hint="Falta que validen" />
-          <Stat label="Iniciaron" value={s.started} hint="Abrieron tu link" />
-          <Stat label="Visitas al link" value={s.visits} hint="No suman chances" />
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3">
+          <Stat label="Chances" value={panel.chances} hint="Redes validadas + referidos" highlight />
+          <Stat label="Referidos validados" value={panel.validatedReferrals} hint="Sin tope" />
+          <Stat label="En la lista" value={panel.referrals.length} hint="Invitaciones acreditadas" />
         </div>
         <p className="mt-3 rounded-xl bg-accent-soft px-3 py-2 text-[13px] text-body-text">
-          Instagram y TikTok suman 2 chances. Cada referido que nos sigue suma 1, sin tope.
-          Hoy llevás <strong className="text-foreground">{chances} chances</strong> para el {campaign.prize}.
+          Instagram validado suma 1, TikTok validado suma 1 y cada referido que valida suma 1.
+          Hoy tenés <strong className="text-foreground">{panel.chances} chances</strong> para el {campaign.prize}.
         </p>
       </section>
 
-      <div className="mt-5 grid gap-4 md:grid-cols-[1.4fr_1fr]">
-        {/* REFERIDOS */}
+      <div className="mt-5 grid gap-4 md:grid-cols-[1.2fr_1fr]">
         <Card>
-          <h2 className="mb-3 text-[16px] font-bold">Tus amigos</h2>
-          <ul className="divide-y divide-border-soft">
-            {myReferrals.map((r) => (
-              <li key={r.handle + r.date} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="min-w-0">
-                  <p className="truncate text-[14px] font-semibold">{r.handle}</p>
-                  <p className="text-[12px] text-muted">
-                    {r.network} · {r.date}
-                    {r.reason ? ` · ${r.reason}` : ""}
-                  </p>
-                </div>
-                <StatusPill status={r.status} />
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-[11.5px] text-muted">
-            Mostramos los usuarios parcialmente ocultos para cuidar la privacidad de tus amigos.
-          </p>
+          <h2 className="mb-3 text-[16px] font-bold">Tus datos</h2>
+          <form onSubmit={onSave} className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">
+              Nombre
+              <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={inputClass} />
+              <span className="text-[11.5px] font-normal text-muted">En público se ve como {panel.publicName}.</span>
+            </label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">
+              <span className="flex items-center justify-between gap-2">
+                Instagram
+                <StatusPill status={panel.instagramStatus} />
+              </span>
+              <input value={instagram} onChange={(e) => setInstagram(e.target.value)} className={inputClass} placeholder="@tuusuario" spellCheck={false} />
+            </label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">
+              <span className="flex items-center justify-between gap-2">
+                TikTok
+                <StatusPill status={panel.tiktokStatus} />
+              </span>
+              <input value={tiktok} onChange={(e) => setTiktok(e.target.value)} className={inputClass} placeholder="@tuusuario" spellCheck={false} />
+              <span className="text-[11.5px] font-normal text-muted">Opcional. Suma chance cuando lo confirmamos.</span>
+            </label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">
+              WhatsApp
+              <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} className={inputClass} placeholder="2954 123456" inputMode="tel" />
+              <span className="text-[11.5px] font-normal text-muted">Solo para avisarte si ganás. No se publica.</span>
+            </label>
+            {error && (
+              <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] font-semibold text-sale">
+                {error}
+              </p>
+            )}
+            {saved && <p className="text-[13px] font-semibold text-success-dark">Guardamos tus datos.</p>}
+            <PrimaryButton type="submit" disabled={saving}>
+              {saving ? "Guardando…" : "Guardar"}
+            </PrimaryButton>
+          </form>
         </Card>
 
-        {/* AYUDA */}
         <div className="flex flex-col gap-4">
           <Card>
-            <h2 className="mb-2 text-[16px] font-bold">¿Qué suma una chance?</h2>
-            <ul className="space-y-1.5 text-[13px] text-body-text">
-              <li>✅ Seguirnos en Instagram y en TikTok: 1 chance por red. Las dos son doble chance.</li>
-              <li>✅ Amigo que <strong className="text-foreground">no nos seguía</strong>, nos sigue y valida. +1 por persona, sin límite.</li>
-              <li>⏳ Pendiente: abrió tu link pero todavía no validó o no nos sigue.</li>
-              <li>❌ No suma: ya nos seguía, ya lo refirió otro o es una cuenta sospechosa.</li>
-            </ul>
+            <h2 className="mb-2 text-[16px] font-bold">Validar que nos seguís</h2>
+            <p className="mb-3 text-[13px] text-body-text">
+              Instagram se confirma con un mensaje: se abre el chat con tu código y no te pedimos la contraseña.
+              TikTok no tiene ese mensaje; queda pendiente hasta que lo revisemos.
+            </p>
+            <div className="flex flex-col gap-2">
+              <SecondaryButton href={IG_PROFILE_URL} external>
+                <InstagramIcon /> Seguir en Instagram
+              </SecondaryButton>
+              <SecondaryButton href={TIKTOK_PROFILE_URL} external>
+                <TikTokIcon /> Seguir en TikTok
+              </SecondaryButton>
+              <PrimaryButton href={igDmLink(panel.referralCode)} external>
+                <InstagramIcon /> Enviar mensaje y validar
+              </PrimaryButton>
+            </div>
+            <p className="mt-2 text-center text-[12px] text-muted">
+              Código: <code className="font-mono font-bold text-foreground">{panel.referralCode}</code>
+            </p>
           </Card>
           <Card>
             <h2 className="mb-1 text-[16px] font-bold">Sorteo</h2>
@@ -150,11 +203,35 @@ export function PanelClient() {
               Es el {campaign.drawLabel.toLowerCase()}, por YouTube en vivo. No hace falta comprar.
             </p>
             <Link href="/referidos#premios" className="mt-2 inline-block text-[13px] font-semibold text-primary">
-              Ver premios →
+              Ver el premio →
             </Link>
           </Card>
         </div>
       </div>
+
+      <Card className="mt-4">
+        <h2 className="mb-3 text-[16px] font-bold">Personas que referiste</h2>
+        {panel.referrals.length === 0 ? (
+          <p className="text-[13.5px] text-body-text">
+            Todavía nadie se anotó con tu link. Cuando lo hagan, vas a ver su nombre público y si ya validaron.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border-soft">
+            {panel.referrals.map((referral) => (
+              <li key={referral.alias + referral.createdAt} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-[14px] font-semibold">{referral.alias}</p>
+                  <p className="text-[12px] text-muted">
+                    {when.format(new Date(referral.createdAt))}
+                    {referral.status === "pending" ? " · Falta que valide una red" : ""}
+                  </p>
+                </div>
+                <StatusPill status={referral.status} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }

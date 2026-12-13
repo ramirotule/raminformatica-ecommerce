@@ -67,7 +67,9 @@ export function AuthPanel() {
       <p className="mb-7 text-sm text-muted">
         {returnTo === "/checkout"
           ? "Iniciá sesión para confirmar tu compra. Tus datos de envío y pago se mantienen."
-          : "Iniciá sesión para ver tus pedidos, o creá una cuenta nueva."}
+          : returnTo?.startsWith("/referidos")
+            ? "Iniciá sesión para ver tu panel del sorteo. Si venías con un link de invitación, se acredita al entrar."
+            : "Iniciá sesión para ver tus pedidos, o creá una cuenta nueva."}
       </p>
 
       <div className="rounded-xl border border-border bg-surface p-6 md:p-7">

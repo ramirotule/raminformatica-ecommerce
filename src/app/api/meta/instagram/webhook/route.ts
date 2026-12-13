@@ -1,15 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { codeFromText, validateInstagramFollow } from "@/lib/giveaway/instagram";
+
 /**
- * SPIKE — prueba técnica del circuito de referidos por Instagram.
- *
- * Verifica que:
- *  1. Meta entrega webhooks de DMs de cuentas SIN rol en la app.
- *  2. El `ref` de un link ig.me/m/<usuario>?ref=<CODIGO> llega al webhook.
- *  3. La User Profile API devuelve `is_user_follow_business`.
- *
- * No persiste nada: loguea en Vercel (prefijo [ig-spike]) y, si
- * IG_SPIKE_REPLY=1, responde por DM con el resultado.
+ * Webhook de Instagram Messaging.
+ * El `ref` de ig.me/m/<usuario>?ref=<codigo> (o un código de 8 caracteres
+ * en el texto) valida al participante en Supabase si nos sigue.
+ * service role solo en el servidor. IG_SPIKE_REPLY=1 agrega una línea de debug.
  */
 
 const GRAPH_VERSION = process.env.META_GRAPH_VERSION?.trim() || "v25.0";
@@ -119,20 +116,36 @@ async function handleEvent(event: MessagingEvent, accountId: string | undefined)
 
   const profile = await fetchProfile(igsid, token);
   log("profile", profile);
-
-  if (process.env.IG_SPIKE_REPLY === "1") {
-    const p = profile.body;
-    const text = profile.ok
-      ? [
-          "🧪 Prueba técnica RAM",
-          `ref: ${referral?.ref ?? "(sin ref)"}`,
-          `usuario: @${p.username ?? "?"}`,
-          `nos sigue: ${p.is_user_follow_business ? "SÍ ✅" : "NO ❌"}`,
-          `seguidores: ${p.follower_count ?? "?"}`,
-        ].join("\n")
-      : `🧪 Prueba técnica RAM: no pude leer el perfil (HTTP ${profile.status}).`;
-    await sendReply(igsid, text, token);
+  if (!profile.ok) {
+    await sendReply(igsid, "Recibimos tu mensaje, pero no pudimos leer el perfil de Instagram. Probá de nuevo en unos minutos.", token);
+    return;
   }
+
+  const code = referral?.ref ?? codeFromText(event.message?.text) ?? null;
+  const result = await validateInstagramFollow({
+    code,
+    igsid,
+    username: profile.body.username,
+    follows: profile.body.is_user_follow_business === true,
+  });
+  log("validation", result);
+
+  const debug =
+    process.env.IG_SPIKE_REPLY === "1"
+      ? `\n(debug ${result.ok ? "ok" : result.reason})`
+      : "";
+  if (!code) return;
+
+  const text = result.ok
+    ? `Listo, validamos tu Instagram para el sorteo de RAM Informática. Ya suma como chance.${debug}`
+    : result.reason === "not_following"
+      ? `Recibimos tu mensaje, pero todavía no seguís a @ram.informatica. Seguinos y volvé a enviar este mensaje.${debug}`
+      : result.reason === "unknown_code"
+        ? `No encontramos ese código. Entrá a tu panel del sorteo y tocá de nuevo el botón de Instagram.${debug}`
+        : result.reason === "handle_taken"
+          ? `Esa cuenta de Instagram ya está vinculada a otra participación.${debug}`
+          : `Recibimos tu mensaje. Si no se acreditó la chance, entrá a tu panel y reenviá el código.${debug}`;
+  await sendReply(igsid, text, token);
 }
 
 /** Verificación del webhook (Meta llama con hub.* al configurarlo). */

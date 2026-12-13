@@ -1,33 +1,4 @@
-// PROTOTIPO — piezas visuales compartidas por las pantallas de referidos.
-import Link from "next/link";
-import type { ReferralStatus } from "./data";
-
-export function PrototypeBar({ current }: { current: string }) {
-  const links = [
-    { href: "/referidos", label: "Landing + registro" },
-    { href: "/referidos/panel", label: "Mi panel" },
-    { href: "/r/juan123", label: "Invitado" },
-    { href: "/referidos/ranking", label: "Chances" },
-  ];
-  return (
-    <div className="mt-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-dashed border-warning/60 bg-warning-soft px-3 py-2 text-[12px]">
-      <span className="mr-1 font-bold text-warning">PROTOTIPO · datos ficticios</span>
-      {links.map((l) => (
-        <Link
-          key={l.href}
-          href={l.href}
-          className={`rounded-full px-2.5 py-1 font-semibold hover:no-underline ${
-            current === l.href
-              ? "bg-primary !text-white"
-              : "bg-surface text-foreground hover:bg-accent-soft"
-          }`}
-        >
-          {l.label}
-        </Link>
-      ))}
-    </div>
-  );
-}
+import type { NetworkStatus } from "@/lib/giveaway/rules";
 
 export function Card({
   children,
@@ -53,14 +24,13 @@ export function Eyebrow({ children }: { children: React.ReactNode }) {
   );
 }
 
-const statusStyles: Record<ReferralStatus, { label: string; cls: string }> = {
-  aprobado: { label: "Aprobado", cls: "bg-success-soft text-success-dark" },
-  pendiente: { label: "Pendiente", cls: "bg-warning-soft text-warning" },
-  rechazado: { label: "Rechazado", cls: "bg-danger-soft text-sale" },
-  duplicado: { label: "Duplicado", cls: "bg-accent-soft text-muted" },
+const statusStyles: Record<NetworkStatus, { label: string; cls: string }> = {
+  validated: { label: "Validado", cls: "bg-success-soft text-success-dark" },
+  pending: { label: "Pendiente", cls: "bg-warning-soft text-warning" },
+  rejected: { label: "Rechazado", cls: "bg-danger-soft text-sale" },
 };
 
-export function StatusPill({ status }: { status: ReferralStatus }) {
+export function StatusPill({ status }: { status: NetworkStatus }) {
   const s = statusStyles[status];
   return (
     <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${s.cls}`}>

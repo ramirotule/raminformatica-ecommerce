@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import { loadPublicBoard } from "@/lib/giveaway/load";
 import { SITE_NAME } from "@/lib/seo/site";
+import { hasSupabasePublicEnv } from "@/lib/supabase/env";
+import { createClient } from "@/lib/supabase/server";
 import { isDrawOver } from "./_prototipo/data";
 import { ReferidosLanding } from "./ReferidosLanding";
 
@@ -32,5 +35,23 @@ export default async function ReferidosPage({
   searchParams: Promise<{ estado?: string }>;
 }) {
   const { estado } = await searchParams;
-  return <ReferidosLanding finished={estado === "finalizada" || isDrawOver()} />;
+  const [board, signedIn] = await Promise.all([loadPublicBoard(), hasSession()]);
+  return (
+    <ReferidosLanding
+      finished={estado === "finalizada" || isDrawOver()}
+      signedIn={signedIn}
+      board={board}
+    />
+  );
+}
+
+async function hasSession() {
+  if (!hasSupabasePublicEnv()) return false;
+  try {
+    const supabase = await createClient();
+    const { data } = await supabase.auth.getUser();
+    return Boolean(data.user);
+  } catch {
+    return false;
+  }
 }

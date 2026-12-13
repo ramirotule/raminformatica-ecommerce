@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AccountDashboard } from "@/components/AccountDashboard";
 import { AuthPanel } from "@/components/AuthPanel";
@@ -11,10 +11,12 @@ function CuentaContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
   const returnTo = safeNextPath(searchParams.get("next"));
-
-  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (!mounted || !user || !returnTo) return;
@@ -32,7 +34,7 @@ function CuentaContent() {
   if (returnTo) {
     return (
       <div className="py-16 text-center text-sm text-muted">
-        Redirigiendo al checkout…
+        Redirigiendo…
       </div>
     );
   }

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { campaign, isDrawOver, ranking } from "../_prototipo/data";
-import { Card, Eyebrow, PrototypeBar } from "../_prototipo/ui";
+import { loadPublicBoard } from "@/lib/giveaway/load";
+import { campaign, isDrawOver } from "../_prototipo/data";
+import { Card, Eyebrow } from "../_prototipo/ui";
 
 export const metadata: Metadata = {
   title: "Chances del sorteo",
@@ -9,14 +10,13 @@ export const metadata: Metadata = {
     "Chances del sorteo del Motorola Razr 60 de RAM Informática. El tablero muestra participantes reales, sin nombres de ejemplo.",
 };
 
-export default function RankingPage() {
+export default async function RankingPage() {
   const finished = isDrawOver();
+  const ranking = await loadPublicBoard();
   const max = ranking.reduce((top, row) => Math.max(top, row.chances), 0);
 
   return (
     <div className="mx-auto max-w-[720px] pb-12">
-      <PrototypeBar current="/referidos/ranking" />
-
       <header className="mt-5 mb-5">
         <Eyebrow>Tablero</Eyebrow>
         <h1 className="text-[26px] leading-tight font-bold tracking-tight md:text-[30px]">
@@ -35,28 +35,20 @@ export default function RankingPage() {
           <h2 className="mb-1 text-[18px] font-bold">Todavía no hay participantes</h2>
           <p className="mx-auto mb-4 max-w-[28rem] text-[14px] leading-snug text-body-text">
             {finished
-              ? "Sacamos los nombres de ejemplo. No hay participantes validados para mostrar en este tablero."
-              : "Sacamos los nombres de ejemplo. Cuando haya inscriptos validados, acá vas a ver sus chances reales: 1 por Instagram, 1 por TikTok y +1 por cada referido que nos sigue."}
+              ? "No hay participaciones validadas para mostrar en este tablero."
+              : "Cuando haya inscriptos validados, acá vas a ver sus chances reales: 1 por Instagram, 1 por TikTok y +1 por cada referido que nos sigue."}
           </p>
         </Card>
       ) : (
         <Card className="!p-2 md:!p-3">
           <ol>
-            {ranking.map((row) => (
-              <li
-                key={row.alias}
-                className={`flex items-center gap-3 rounded-xl px-2.5 py-2.5 ${
-                  row.isMe ? "bg-primary-softer ring-1 ring-primary" : ""
-                }`}
-              >
+            {ranking.map((row, index) => (
+              <li key={`${row.alias}-${index}`} className="flex items-center gap-3 rounded-xl px-2.5 py-2.5">
                 <span className="w-7 shrink-0 text-center text-[14px] font-bold text-muted tabular-nums">
-                  {row.position}
+                  {index + 1}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-semibold">
-                    {row.alias}
-                    {row.isMe && <span className="ml-1.5 text-[11px] font-bold text-primary">VOS</span>}
-                  </p>
+                  <p className="truncate text-[14px] font-semibold">{row.alias}</p>
                   <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-accent-soft">
                     <div
                       className="h-full rounded-full bg-primary"
