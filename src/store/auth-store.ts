@@ -2,8 +2,9 @@
 
 import { create } from "zustand";
 import type { User } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/client";
 import { mapAuthUser, type AuthUser } from "@/lib/auth-helpers";
+import { createClient } from "@/lib/supabase/client";
+import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
 
 type AuthState = {
   user: AuthUser | null;
@@ -107,6 +108,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     return { ok: true };
   },
   loginWithGoogle: async (returnTo) => {
+    if (!(await isGoogleAuthEnabled())) {
+      throw new Error(GOOGLE_DISABLED);
+    }
     const supabase = createClient();
     const next =
       returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")
@@ -118,7 +122,12 @@ export const useAuthStore = create<AuthState>((set) => ({
         redirectTo: `${window.location.origin}/cuenta?next=${encodeURIComponent(next)}`,
       },
     });
-    if (error) throw error;
+    if (error) {
+      if (/provider is not enabled|unsupported provider/i.test(error.message)) {
+        throw new Error(GOOGLE_DISABLED);
+      }
+      throw error;
+    }
   },
   logout: async () => {
     const supabase = createClient();
@@ -126,5 +135,22 @@ export const useAuthStore = create<AuthState>((set) => ({
     notifySession(null);
   },
 }));
+
+const GOOGLE_DISABLED =
+  "El ingreso con Google no está habilitado. Entrá con email y contraseña. Para activar Google: Supabase → Authentication → Providers → Google.";
+
+/** El authorize de GoTrue devuelve JSON crudo si el proveedor está apagado. */
+export async function isGoogleAuthEnabled() {
+  try {
+    const response = await fetch(`${getSupabaseUrl().replace(/\/$/, "")}/auth/v1/settings`, {
+      headers: { apikey: getSupabaseAnonKey() },
+    });
+    if (!response.ok) return true;
+    const body = (await response.json()) as { external?: { google?: boolean } };
+    return body.external?.google === true;
+  } catch {
+    return true;
+  }
+}
 
 export type { AuthUser };
