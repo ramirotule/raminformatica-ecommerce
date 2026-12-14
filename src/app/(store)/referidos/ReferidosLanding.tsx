@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { LeaderRow } from "@/lib/giveaway/rules";
@@ -33,6 +34,15 @@ export function ReferidosLanding({
         <div
           aria-hidden
           className="pointer-events-none absolute -top-24 -right-16 h-72 w-72 rounded-full bg-[#0a7cff] opacity-40 blur-3xl"
+        />
+        <Image
+          src="/images/referidos/razr-60.webp"
+          alt={campaign.prize}
+          width={640}
+          height={769}
+          priority
+          sizes="(min-width: 640px) 290px, 220px"
+          className="pointer-events-none absolute -right-10 -bottom-6 h-auto w-[220px] opacity-25 drop-shadow-[0_24px_48px_rgba(0,0,0,0.55)] select-none sm:w-[280px] md:opacity-35 lg:top-1/2 lg:right-8 lg:bottom-auto lg:w-[290px] lg:-translate-y-1/2 lg:opacity-100"
         />
         <div className="relative max-w-[36rem]">
           <Countdown tick={tick} finished={finished} />
