@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { PasswordInput } from "@/components/PasswordInput";
 import { safeNextPath } from "@/lib/auth-redirect";
-import { isGoogleAuthEnabled, useAuthStore } from "@/store/auth-store";
+import { useAuthStore } from "@/store/auth-store";
 
 type Mode = "login" | "register";
 
@@ -25,17 +26,6 @@ export function AuthPanel() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [googleEnabled, setGoogleEnabled] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    void isGoogleAuthEnabled().then((enabled) => {
-      if (!cancelled) setGoogleEnabled(enabled);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const goAfterAuth = () => {
     if (returnTo) router.replace(returnTo);
@@ -115,25 +105,29 @@ export function AuthPanel() {
           </button>
         </div>
 
-        {googleEnabled && (
-          <>
-            <button
-              type="button"
-              onClick={onGoogle}
-              disabled={googleLoading}
-              className="mb-5 flex w-full cursor-pointer items-center justify-center gap-3 rounded-[9px] border border-border bg-surface px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent-soft disabled:cursor-wait disabled:opacity-70"
-            >
-              <GoogleGlyph />
-              {googleLoading ? "Conectando con Google…" : "Continuar con Google"}
-            </button>
+        <div className="mb-5">
+          <GoogleSignInButton
+            onSuccess={() => router.replace(returnTo ?? "/cuenta")}
+            onError={setError}
+            fallback={
+              <button
+                type="button"
+                onClick={onGoogle}
+                disabled={googleLoading}
+                className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-[9px] border border-border bg-surface px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent-soft disabled:cursor-wait disabled:opacity-70"
+              >
+                <GoogleGlyph />
+                {googleLoading ? "Conectando con Google…" : "Continuar con Google"}
+              </button>
+            }
+          />
+        </div>
 
-            <div className="mb-5 flex items-center gap-3">
-              <div className="h-px flex-1 bg-border" />
-              <span className="text-xs font-medium text-muted-soft">o con email</span>
-              <div className="h-px flex-1 bg-border" />
-            </div>
-          </>
-        )}
+        <div className="mb-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-border" />
+          <span className="text-xs font-medium text-muted-soft">o con email</span>
+          <div className="h-px flex-1 bg-border" />
+        </div>
 
         <form onSubmit={onSubmit} className="flex flex-col gap-3.5">
           {mode === "register" && (

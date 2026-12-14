@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { PasswordInput } from "@/components/PasswordInput";
 import { CHECKOUT_LOGIN_NEXT } from "@/lib/auth-redirect";
 import { useAuthStore } from "@/store/auth-store";
@@ -104,15 +105,24 @@ export function CheckoutLoginForm({ onSuccess, onCancel }: Props) {
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={onGoogle}
-        disabled={googleLoading || busy}
-        className="mb-4 flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-[9px] border border-border bg-surface px-4 py-2.5 text-[13px] font-semibold text-foreground hover:bg-accent-soft disabled:opacity-70"
-      >
-        <GoogleGlyph />
-        {googleLoading ? "Conectando…" : "Continuar con Google"}
-      </button>
+      <div className="mb-4">
+        <GoogleSignInButton
+          onSuccess={onSuccess}
+          onError={setError}
+          disabled={busy}
+          fallback={
+            <button
+              type="button"
+              onClick={onGoogle}
+              disabled={googleLoading || busy}
+              className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-[9px] border border-border bg-surface px-4 py-2.5 text-[13px] font-semibold text-foreground hover:bg-accent-soft disabled:opacity-70"
+            >
+              <GoogleGlyph />
+              {googleLoading ? "Conectando…" : "Continuar con Google"}
+            </button>
+          }
+        />
+      </div>
 
       <div className="mb-4 flex items-center gap-3">
         <div className="h-px flex-1 bg-border" />
