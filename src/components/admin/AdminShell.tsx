@@ -66,6 +66,15 @@ const nav: {
     ),
   },
   {
+    href: "/admin/elit",
+    label: "Elit (API)",
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" />
+      </svg>
+    ),
+  },
+  {
     href: "/admin/proveedores",
     label: "Proveedores",
     icon: (

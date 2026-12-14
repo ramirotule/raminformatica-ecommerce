@@ -20,6 +20,7 @@ export type PublicCategory = {
 export type PublicSubcategory = {
   id: string;
   categoryId: string;
+  parentId: string | null;
   name: string;
   sortOrder: number;
   active: boolean;
@@ -42,6 +43,7 @@ type CategoryRow = {
 type SubcategoryRow = {
   id: string;
   category_id: string;
+  parent_id?: string | null;
   name: string;
   sort_order: number;
   active: boolean | null;
@@ -78,6 +80,7 @@ function mapSubcategory(row: SubcategoryRow): PublicSubcategory {
   return {
     id: row.id,
     categoryId: row.category_id,
+    parentId: row.parent_id ?? null,
     name: row.name,
     sortOrder: row.sort_order,
     active: row.active ?? true,

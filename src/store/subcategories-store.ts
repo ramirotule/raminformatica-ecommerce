@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 export type Subcategory = {
   id: string;
   categoryId: string;
+  parentId: string | null;
   name: string;
   sortOrder: number;
   active: boolean;
@@ -18,6 +19,7 @@ type SubcategoriesState = {
   fetchSubcategories: () => Promise<void>;
   addSubcategory: (input: {
     categoryId: string;
+    parentId?: string | null;
     name: string;
     sortOrder?: number;
   }) => Promise<Subcategory>;
@@ -31,6 +33,7 @@ type SubcategoriesState = {
 type Row = {
   id: string;
   category_id: string;
+  parent_id?: string | null;
   name: string;
   sort_order: number;
   active: boolean | null;
@@ -40,6 +43,7 @@ function mapSubcategory(row: Row): Subcategory {
   return {
     id: row.id,
     categoryId: row.category_id,
+    parentId: row.parent_id ?? null,
     name: row.name,
     sortOrder: row.sort_order,
     active: row.active ?? true,
@@ -82,6 +86,8 @@ export const useSubcategoriesStore = create<SubcategoriesState>((set) => ({
       .from("ram_subcategories")
       .insert({
         category_id: input.categoryId,
+        // Solo se envía con padre: así sigue andando antes de correr la migración.
+        ...(input.parentId ? { parent_id: input.parentId } : {}),
         name,
         sort_order: input.sortOrder ?? 0,
       })
@@ -90,7 +96,7 @@ export const useSubcategoriesStore = create<SubcategoriesState>((set) => ({
     if (error || !data) {
       throw new Error(
         error?.code === "23505"
-          ? "Ya existe una subcategoría con ese nombre en esta categoría"
+          ? "Ya existe una subcategoría con ese nombre en este nivel de la categoría"
           : (error?.message ?? "Error al crear subcategoría"),
       );
     }
@@ -131,7 +137,10 @@ export const useSubcategoriesStore = create<SubcategoriesState>((set) => ({
       .eq("id", id);
     if (error) throw new Error(error.message);
     set((s) => ({
-      subcategories: s.subcategories.filter((x) => x.id !== id),
+      // La base borra las hijas en cascada.
+      subcategories: s.subcategories.filter(
+        (x) => x.id !== id && x.parentId !== id,
+      ),
     }));
   },
 }));

@@ -15,6 +15,7 @@ import { normalizeBrandName, useBrandsStore } from "@/store/brands-store";
 import { useCatalogStore, type ProductInput } from "@/store/catalog-store";
 import { useCategoriesStore } from "@/store/categories-store";
 import { useProvidersStore } from "@/store/providers-store";
+import { subcategoryChoices } from "@/lib/catalog/subcategory-tree";
 import { useSubcategoriesStore } from "@/store/subcategories-store";
 
 type Props = {
@@ -80,10 +81,7 @@ export function SupplierListImport({ onClose, onImported }: Props) {
 
   const subsFor = (categoryId: string) => [
     { value: "", label: "—" },
-    ...subcategories
-      .filter((s) => s.categoryId === categoryId && s.active)
-      .sort((a, b) => a.name.localeCompare(b.name, "es"))
-      .map((s) => ({ value: s.name, label: s.name })),
+    ...subcategoryChoices(subcategories, categoryId),
   ];
 
   const existingKeys = useMemo(

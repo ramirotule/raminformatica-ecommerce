@@ -27,6 +27,10 @@ import {
   slugifyCategoryId,
   useCategoriesStore,
 } from "@/store/categories-store";
+import {
+  subcategoryChoices,
+  subcategoryScopeNames,
+} from "@/lib/catalog/subcategory-tree";
 import { useSubcategoriesStore } from "@/store/subcategories-store";
 import { useProvidersStore } from "@/store/providers-store";
 import { useStoreConfig } from "@/store/store-config";
@@ -432,7 +436,15 @@ export default function AdminProductosPage() {
 
     // Filter by subcategory
     if (filterSubcategory) {
-      result = result.filter((p) => p.subcategory === filterSubcategory);
+      // Incluye las sub-subcategorías de la elegida.
+      const scope = subcategoryScopeNames(
+        subcategories,
+        filterCategory,
+        filterSubcategory,
+      );
+      result = result.filter((p) =>
+        scope.includes((p.subcategory ?? "").trim().toLowerCase()),
+      );
     }
 
     // Filter by provider
@@ -449,6 +461,7 @@ export default function AdminProductosPage() {
     filterSubcategory,
     filterProvider,
     categories,
+    subcategories,
   ]);
 
   const filteredIds = useMemo(() => filtered.map((p) => p.id), [filtered]);
@@ -480,19 +493,14 @@ export default function AdminProductosPage() {
   }, [brands, form.brand]);
 
   const filterSubcategoryOptions = useMemo(
-    () =>
-      subcategories
-        .filter((x) => x.categoryId === filterCategory && x.active)
-        .map((x) => ({ value: x.name, label: x.name })),
+    () => subcategoryChoices(subcategories, filterCategory),
     [subcategories, filterCategory],
   );
 
   const subcategoryOptions = useMemo(() => {
     const opts = [
       { value: "", label: "Sin subcategoría" },
-      ...subcategories
-        .filter((x) => x.categoryId === form.category && x.active)
-        .map((x) => ({ value: x.name, label: x.name })),
+      ...subcategoryChoices(subcategories, form.category),
     ];
     if (form.subcategory && !opts.some((o) => o.value === form.subcategory)) {
       opts.push({ value: form.subcategory, label: form.subcategory });
@@ -2041,11 +2049,7 @@ export default function AdminProductosPage() {
                     value={bulkSubcategory}
                     options={[
                       { value: "", label: "Sin subcategoría" },
-                      ...subcategories
-                        .filter(
-                          (x) => x.categoryId === bulkCategory && x.active,
-                        )
-                        .map((x) => ({ value: x.name, label: x.name })),
+                      ...subcategoryChoices(subcategories, bulkCategory),
                     ]}
                     onChange={setBulkSubcategory}
                     placeholder="Subcategoría"

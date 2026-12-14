@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { AdminFormModal } from "@/components/admin/AdminFormModal";
 import { useDialog } from "@/components/DialogProvider";
+import { buildSubcategoryTree, flattenTree } from "@/lib/catalog/subcategory-tree";
 import type { Category } from "@/store/categories-store";
 import { useSubcategoriesStore } from "@/store/subcategories-store";
 
@@ -22,13 +23,17 @@ export function SubcategoriesModal({ category, onClose }: Props) {
   const remove = useSubcategoriesStore((s) => s.deleteSubcategory);
 
   const [name, setName] = useState("");
+  /** Si hay padre, la nueva subcategoría se crea dentro de él (nivel 3). */
+  const [parentId, setParentId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
 
   const list = useMemo(
-    () => all.filter((s) => s.categoryId === category?.id),
-    [all, category?.id],
+    () =>
+      category ? flattenTree(buildSubcategoryTree(all, category.id)) : [],
+    [all, category],
   );
+  const parent = parentId ? (list.find((s) => s.id === parentId) ?? null) : null;
 
   const fail = (err: unknown) =>
     void notice({
@@ -40,10 +45,12 @@ export function SubcategoriesModal({ category, onClose }: Props) {
     e.preventDefault();
     if (!category || !name.trim()) return;
     try {
+      const siblings = list.filter((s) => (s.parentId ?? null) === parentId);
       await add({
         categoryId: category.id,
+        parentId,
         name,
-        sortOrder: (list.at(-1)?.sortOrder ?? 0) + 1,
+        sortOrder: (siblings.at(-1)?.sortOrder ?? 0) + 1,
       });
       setName("");
     } catch (err) {
@@ -69,10 +76,28 @@ export function SubcategoriesModal({ category, onClose }: Props) {
       onSubmit={onAdd}
       maxWidth="lg"
     >
+      {parent && (
+        <div className="mb-2 flex items-center justify-between rounded-lg bg-accent-soft px-3 py-2 text-[13px]">
+          <span>
+            Agregando dentro de <b>{parent.name}</b>
+          </span>
+          <button
+            type="button"
+            onClick={() => setParentId(null)}
+            className="cursor-pointer border-none bg-transparent text-xs font-semibold underline"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
       <div className="flex gap-2">
         <input
           className={inputClass}
-          placeholder="Nueva subcategoría (ej. Gamer)"
+          placeholder={
+            parent
+              ? `Nueva sub-subcategoría de ${parent.name}`
+              : "Nueva subcategoría (ej. Gamer)"
+          }
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
@@ -91,7 +116,12 @@ export function SubcategoriesModal({ category, onClose }: Props) {
           </li>
         )}
         {list.map((s) => (
-          <li key={s.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+          <li
+            key={s.id}
+            className="flex items-center gap-2 px-3 py-2 text-sm"
+            style={{ paddingLeft: `${12 + s.depth * 24}px` }}
+          >
+            {s.depth > 0 && <span className="text-muted">↳</span>}
             {editingId === s.id ? (
               <>
                 <input
@@ -128,6 +158,15 @@ export function SubcategoriesModal({ category, onClose }: Props) {
                 >
                   {s.name}
                 </span>
+                {s.depth === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setParentId(s.id)}
+                    className="cursor-pointer rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-semibold hover:bg-accent-soft"
+                  >
+                    + Hija
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -153,13 +192,17 @@ export function SubcategoriesModal({ category, onClose }: Props) {
                     void (async () => {
                       const ok = await confirm({
                         title: "Eliminar subcategoría",
-                        message: `¿Eliminar “${s.name}”? Los productos que la tengan conservan el texto.`,
+                        message:
+                          s.children.length > 0
+                            ? `¿Eliminar “${s.name}” y sus ${s.children.length} sub-subcategorías? Los productos conservan el texto.`
+                            : `¿Eliminar “${s.name}”? Los productos que la tengan conservan el texto.`,
                         confirmLabel: "Eliminar",
                         tone: "danger",
                       });
                       if (!ok) return;
                       try {
                         await remove(s.id);
+                        if (parentId === s.id) setParentId(null);
                       } catch (err) {
                         fail(err);
                       }

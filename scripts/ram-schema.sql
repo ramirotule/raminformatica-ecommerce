@@ -93,6 +93,7 @@ create table if not exists public.ram_products (
 );
 
 alter table public.ram_products
+  add column if not exists elit_id bigint,
   add column if not exists screen_size text not null default '',
   add column if not exists processor text not null default '',
   add column if not exists operating_system text not null default '',
@@ -444,17 +445,20 @@ create policy "ram_media_admin_delete"
   to authenticated
   using (bucket_id = 'ram-media' and public.ram_is_admin());
 
--- Subcategorías (cada una pertenece a una categoría)
+-- Subcategorías (árbol: categoría > subcategoría > sub-subcategoría)
 create table if not exists public.ram_subcategories (
   id uuid primary key default gen_random_uuid(),
   category_id text not null references public.ram_categories (id) on delete cascade on update cascade,
+  parent_id uuid references public.ram_subcategories (id) on delete cascade,
   name text not null,
   sort_order integer not null default 0,
   active boolean not null default true,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint ram_subcategories_unique unique (category_id, name)
+  updated_at timestamptz not null default now()
 );
+
+-- Árbol de subcategorías: ver scripts/migrations/20261214120000_subcategory_tree.sql
+-- (parent_id, índices únicos por nivel y trigger de profundidad máxima).
 
 alter table public.ram_subcategories enable row level security;
 
@@ -478,6 +482,60 @@ create policy "ram_subcategories_admin_delete" on public.ram_subcategories
 
 grant select on public.ram_subcategories to anon, authenticated;
 grant insert, update, delete on public.ram_subcategories to authenticated;
+
+create index if not exists ram_subcategories_parent_idx
+  on public.ram_subcategories (parent_id);
+
+-- Reemplaza la unicidad (category_id, name) por una por nivel:
+-- una subcategoría "Cables" y su hija "Cables" pueden convivir.
+alter table public.ram_subcategories
+  drop constraint if exists ram_subcategories_unique;
+
+create unique index if not exists ram_subcategories_root_unique
+  on public.ram_subcategories (category_id, lower(name))
+  where parent_id is null;
+
+create unique index if not exists ram_subcategories_child_unique
+  on public.ram_subcategories (category_id, lower(name))
+  where parent_id is not null;
+
+-- El padre tiene que ser de la misma categoría y ser de primer nivel
+-- (máximo 3 niveles contando la categoría).
+create or replace function public.ram_subcategories_check_parent()
+returns trigger
+language plpgsql
+as $$
+declare
+  parent record;
+begin
+  if new.parent_id is null then
+    return new;
+  end if;
+  if new.parent_id = new.id then
+    raise exception 'Una subcategoría no puede ser su propio padre';
+  end if;
+  select category_id, parent_id into parent
+    from public.ram_subcategories where id = new.parent_id;
+  if not found then
+    raise exception 'La subcategoría padre no existe';
+  end if;
+  if parent.category_id <> new.category_id then
+    raise exception 'La subcategoría padre debe ser de la misma categoría';
+  end if;
+  if parent.parent_id is not null then
+    raise exception 'Solo se admiten 3 niveles: categoría, subcategoría y sub-subcategoría';
+  end if;
+  if exists (select 1 from public.ram_subcategories where parent_id = new.id) then
+    raise exception 'Esta subcategoría tiene hijas: no puede pasar a ser hija de otra';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists ram_subcategories_check_parent on public.ram_subcategories;
+create trigger ram_subcategories_check_parent
+  before insert or update of parent_id, category_id on public.ram_subcategories
+  for each row execute function public.ram_subcategories_check_parent();
 
 -- Carrito de usuarios logueados
 create table if not exists public.ram_cart_items (

@@ -20,6 +20,12 @@ import {
 } from "@/lib/products";
 import { useCatalogStore } from "@/store/catalog-store";
 import { useCategoriesStore } from "@/store/categories-store";
+import {
+  buildSubcategoryTree,
+  subcategoryOpenIds,
+  subcategoryScopeNames,
+  type SubTreeNode,
+} from "@/lib/catalog/subcategory-tree";
 import { useSubcategoriesStore } from "@/store/subcategories-store";
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
@@ -118,6 +124,15 @@ export default function CatalogoClient({
     setPage(1);
   };
 
+  /** Subcategoría elegida + sus descendientes (el padre muestra los productos de las hijas). */
+  const subcategoryScope = useMemo(
+    () =>
+      subcategory === "all"
+        ? undefined
+        : subcategoryScopeNames(liveSubcategories, category, subcategory),
+    [liveSubcategories, category, subcategory],
+  );
+
   /** Base sin filtro de precio (para rangos y conteos). */
   const baseList = useMemo(
     () =>
@@ -126,12 +141,13 @@ export default function CatalogoClient({
           category,
           brand: selectedBrand,
           subcategory,
+          subcategoryScope,
           query,
           sort: "relevance",
         },
         products,
       ),
-    [category, selectedBrand, subcategory, query, products],
+    [category, selectedBrand, subcategory, subcategoryScope, query, products],
   );
 
   const toStoreAmount = (amount: number) =>
@@ -169,6 +185,7 @@ export default function CatalogoClient({
           category,
           brand: selectedBrand,
           subcategory,
+          subcategoryScope,
           query,
           minPrice: storeMin,
           maxPrice: storeMax,
@@ -176,7 +193,17 @@ export default function CatalogoClient({
         },
         products,
       ),
-    [category, selectedBrand, subcategory, query, storeMin, storeMax, sort, products],
+    [
+      category,
+      selectedBrand,
+      subcategory,
+      subcategoryScope,
+      query,
+      storeMin,
+      storeMax,
+      sort,
+      products,
+    ],
   );
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -213,26 +240,47 @@ export default function CatalogoClient({
     return [{ id: "all", label: "Todos" }, ...list];
   }, [liveCategories]);
 
-  /** Subcategorías activas con productos de cada categoría, ordenadas A → Z. */
-  const subcategoriesByCategory = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const sub of liveSubcategories) {
-      if (!sub.active) continue;
-      const hasProducts = products.some(
-        (p) =>
-          p.category === sub.categoryId &&
-          (p.subcategory ?? "").toLowerCase() === sub.name.toLowerCase(),
-      );
-      if (!hasProducts) continue;
-      const list = map.get(sub.categoryId) ?? [];
-      list.push(sub.name);
-      map.set(sub.categoryId, list);
+  /**
+   * Árbol de subcategorías activas por categoría. Solo quedan los nodos que
+   * tienen productos, propios o en alguna descendiente.
+   */
+  const subcategoryTrees = useMemo(() => {
+    const namesByCategory = new Map<string, Set<string>>();
+    for (const p of products) {
+      const name = (p.subcategory ?? "").trim().toLowerCase();
+      if (!name) continue;
+      const set = namesByCategory.get(p.category) ?? new Set<string>();
+      set.add(name);
+      namesByCategory.set(p.category, set);
     }
-    for (const list of map.values()) {
-      list.sort((a, b) => a.localeCompare(b, "es"));
+    const prune = (
+      nodes: SubTreeNode<(typeof liveSubcategories)[number]>[],
+      names: Set<string>,
+    ): SubTreeNode<(typeof liveSubcategories)[number]>[] =>
+      nodes
+        .map((node) => ({ ...node, children: prune(node.children, names) }))
+        .filter(
+          (node) =>
+            names.has(node.name.trim().toLowerCase()) || node.children.length > 0,
+        );
+    const map = new Map<string, SubTreeNode<(typeof liveSubcategories)[number]>[]>();
+    for (const [categoryId, names] of namesByCategory) {
+      const tree = prune(
+        buildSubcategoryTree(liveSubcategories, categoryId, { activeOnly: true }),
+        names,
+      );
+      if (tree.length > 0) map.set(categoryId, tree);
     }
     return map;
   }, [liveSubcategories, products]);
+
+  const openSubcategoryIds = useMemo(
+    () =>
+      subcategory === "all"
+        ? new Set<string>()
+        : subcategoryOpenIds(liveSubcategories, category, subcategory),
+    [liveSubcategories, category, subcategory],
+  );
 
   /** Solo las marcas que tienen productos en la categoría elegida. */
   const categoryBrands = useMemo(
@@ -311,11 +359,45 @@ export default function CatalogoClient({
     ? `Comprá ${activeCategoryLabel.toLowerCase()} en RAM Informática, Santa Rosa, La Pampa, Argentina. Precios claros y envíos a todo el país.`
     : "Celulares, notebooks, MacBooks, televisores y más tecnología en Santa Rosa, La Pampa, Argentina.";
 
+  const renderSubcategories = (
+    nodes: SubTreeNode<(typeof liveSubcategories)[number]>[],
+  ): React.ReactNode =>
+    nodes.map((node) => {
+      const selected = subcategory.toLowerCase() === node.name.toLowerCase();
+      const expanded = openSubcategoryIds.has(node.id) && node.children.length > 0;
+      return (
+        <div key={node.id} className="flex flex-col gap-0.5">
+          <Link
+            href={catalogHref({
+              category,
+              query,
+              brand: selectedBrand,
+              subcategory: selected ? "all" : node.name,
+            })}
+            aria-current={selected ? "page" : undefined}
+            aria-expanded={node.children.length > 0 ? expanded : undefined}
+            className={`cursor-pointer rounded-md border-none px-3 py-1.5 text-left text-[13px] no-underline hover:!no-underline ${
+              selected
+                ? "bg-primary-softer font-bold text-primary-dark"
+                : "bg-transparent font-medium text-muted"
+            }`}
+          >
+            {node.name}
+          </Link>
+          {expanded && (
+            <div className="ml-3 flex flex-col gap-0.5 border-l border-border pl-2">
+              {renderSubcategories(node.children)}
+            </div>
+          )}
+        </div>
+      );
+    });
+
   const categoryItems = (
     <>
                 {categories.map((cat) => {
                   const active = cat.id === category;
-                  const subs = subcategoriesByCategory.get(cat.id) ?? [];
+                  const subs = subcategoryTrees.get(cat.id) ?? [];
                   return (
                     <div key={cat.id} className="flex flex-col gap-1">
                       <Link
@@ -335,29 +417,7 @@ export default function CatalogoClient({
                       </Link>
                       {active && subs.length > 0 && (
                         <div className="ml-3 flex flex-col gap-0.5 border-l border-border pl-2">
-                          {subs.map((name) => {
-                            const selected =
-                              subcategory.toLowerCase() === name.toLowerCase();
-                            return (
-                              <Link
-                                key={name}
-                                href={catalogHref({
-                                  category,
-                                  query,
-                                  brand: selectedBrand,
-                                  subcategory: selected ? "all" : name,
-                                })}
-                                aria-current={selected ? "page" : undefined}
-                                className={`cursor-pointer rounded-md border-none px-3 py-1.5 text-left text-[13px] no-underline hover:!no-underline ${
-                                  selected
-                                    ? "bg-primary-softer font-bold text-primary-dark"
-                                    : "bg-transparent font-medium text-muted"
-                                }`}
-                              >
-                                {name}
-                              </Link>
-                            );
-                          })}
+                          {renderSubcategories(subs)}
                         </div>
                       )}
                     </div>

@@ -534,6 +534,8 @@ export type ProductFilters = {
   category?: CategoryId | "all";
   brand?: string | "all";
   subcategory?: string | "all";
+  /** Nombres en minúsculas que matchean (subcategoría y sus descendientes). Pisa a `subcategory`. */
+  subcategoryScope?: string[];
   query?: string;
   minPrice?: number;
   maxPrice?: number;
@@ -608,6 +610,7 @@ export function filterProducts(
     category = "all",
     brand = "all",
     subcategory = "all",
+    subcategoryScope,
     query = "",
     minPrice,
     maxPrice,
@@ -620,11 +623,11 @@ export function filterProducts(
     if (category !== "all" && p.category !== category) return false;
     if (brand !== "all" && p.brand.toLowerCase() !== brand.toLowerCase())
       return false;
-    if (
-      subcategory !== "all" &&
-      (p.subcategory ?? "").toLowerCase() !== subcategory.toLowerCase()
-    )
-      return false;
+    if (subcategory !== "all") {
+      const own = (p.subcategory ?? "").toLowerCase();
+      if (subcategoryScope ? !subcategoryScope.includes(own) : own !== subcategory.toLowerCase())
+        return false;
+    }
     if (minPrice != null && p.price < minPrice) return false;
     if (maxPrice != null && p.price > maxPrice) return false;
     if (q && !productMatchesQuery(p, q)) {
