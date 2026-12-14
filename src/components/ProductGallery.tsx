@@ -7,6 +7,7 @@ import { ChristmasCardGarland } from "@/components/holiday/ChristmasCardGarland"
 import { useHolidayTheme } from "@/components/holiday/HolidayProvider";
 import type { Product } from "@/lib/products";
 import { productImages } from "@/lib/products";
+import { isOwnImage, mediumImage } from "@/lib/image-paths";
 import { productMeta } from "@/lib/format";
 
 type Props = {
@@ -19,17 +20,20 @@ function FitImage({
   alt,
   sizes,
   priority = false,
+  thumb = false,
 }: {
   src: string;
   alt: string;
   sizes: string;
   priority?: boolean;
+  /** Miniatura: usa la versión mediana de las fotos propias. */
+  thumb?: boolean;
 }) {
-  const isExternalSrc = /^https?:\/\//i.test(src);
+  const isExternalSrc = isOwnImage(src) || /^https?:\/\//i.test(src);
   if (isExternalSrc) {
     return (
       <img
-        src={src}
+        src={thumb && isOwnImage(src) ? mediumImage(src) : src}
         alt={alt}
         loading={priority ? "eager" : "lazy"}
         className="h-full w-full object-contain object-center"
@@ -148,7 +152,7 @@ export function ProductGallery({ product, className = "" }: Props) {
             >
               <span className="absolute inset-1.5">
                 <span className="relative block h-full w-full">
-                  <FitImage src={src} alt="" sizes="100px" />
+                  <FitImage src={src} alt="" sizes="100px" thumb />
                 </span>
               </span>
             </button>
@@ -238,7 +242,7 @@ export function ProductGallery({ product, className = "" }: Props) {
                   >
                     <span className="absolute inset-1">
                       <span className="relative block h-full w-full">
-                        <FitImage src={src} alt="" sizes="64px" />
+                        <FitImage src={src} alt="" sizes="64px" thumb />
                       </span>
                     </span>
                   </button>

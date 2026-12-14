@@ -5,6 +5,7 @@ import type { Product } from "@/lib/products";
 import { productImages } from "@/lib/products";
 import { CategoryPlaceholder } from "@/components/CategoryIcon";
 import { productMeta } from "@/lib/format";
+import { isOwnImage, mediumImage } from "@/lib/image-paths";
 
 type Props = {
   product: Product;
@@ -26,8 +27,11 @@ export function ProductImage({
 }: Props) {
   const meta = productMeta(product);
   const alt = label ?? product.name;
-  const src = productImages(product)[0] ?? null;
-  const isExternalSrc = !!src && /^https?:\/\//i.test(src);
+  const rawSrc = productImages(product)[0] ?? null;
+  const own = isOwnImage(rawSrc);
+  // Tarjetas y listados: versión mediana, mucho más liviana.
+  const src = rawSrc && own ? mediumImage(rawSrc) : rawSrc;
+  const isExternalSrc = !!src && (own || /^https?:\/\//i.test(src));
 
   return (
     <div
