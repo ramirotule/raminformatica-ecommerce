@@ -20,6 +20,11 @@ type AuthState = {
     password: string,
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   loginWithGoogle: (returnTo?: string) => Promise<void>;
+  /** Login con el ID token que devuelve Google Identity Services (sin redirigir a Supabase). */
+  loginWithGoogleIdToken: (
+    idToken: string,
+    nonce: string,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   logout: () => Promise<void>;
   /** Called by bootstrap / admin after session changes */
   setUserFromSession: (user: User | null) => void;
@@ -119,6 +124,17 @@ export const useAuthStore = create<AuthState>((set) => ({
       },
     });
     if (error) throw error;
+  },
+  loginWithGoogleIdToken: async (idToken, nonce) => {
+    const supabase = createClient();
+    const { data, error } = await supabase.auth.signInWithIdToken({
+      provider: "google",
+      token: idToken,
+      nonce,
+    });
+    if (error) return { ok: false, error: error.message };
+    notifySession(data.user);
+    return { ok: true };
   },
   logout: async () => {
     const supabase = createClient();

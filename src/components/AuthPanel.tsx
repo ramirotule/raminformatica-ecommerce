@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { PasswordInput } from "@/components/PasswordInput";
 import { safeNextPath } from "@/lib/auth-redirect";
 import { useAuthStore } from "@/store/auth-store";
@@ -102,15 +103,23 @@ export function AuthPanel() {
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onGoogle}
-          disabled={googleLoading}
-          className="mb-5 flex w-full cursor-pointer items-center justify-center gap-3 rounded-[9px] border border-border bg-surface px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent-soft disabled:cursor-wait disabled:opacity-70"
-        >
-          <GoogleGlyph />
-          {googleLoading ? "Conectando con Google…" : "Continuar con Google"}
-        </button>
+        <div className="mb-5">
+          <GoogleSignInButton
+            onSuccess={() => router.replace(returnTo ?? "/cuenta")}
+            onError={setError}
+            fallback={
+              <button
+                type="button"
+                onClick={onGoogle}
+                disabled={googleLoading}
+                className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-[9px] border border-border bg-surface px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent-soft disabled:cursor-wait disabled:opacity-70"
+              >
+                <GoogleGlyph />
+                {googleLoading ? "Conectando con Google…" : "Continuar con Google"}
+              </button>
+            }
+          />
+        </div>
 
         <div className="mb-5 flex items-center gap-3">
           <div className="h-px flex-1 bg-border" />
